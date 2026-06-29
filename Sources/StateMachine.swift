@@ -12,7 +12,8 @@ enum StateMachine {
             return .active
 
         // Camera availability.
-        case (.active, .cameraUnavailable), (.arming, .cameraUnavailable), (.checking, .cameraUnavailable):
+        case (.active, .cameraUnavailable), (.arming, .cameraUnavailable),
+             (.checking, .cameraUnavailable), (.holding, .cameraUnavailable), (.releasing, .cameraUnavailable):
             return .inputOnly
         case (.inputOnly, .cameraBecameAvailable):
             return .active

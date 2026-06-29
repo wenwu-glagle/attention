@@ -81,4 +81,20 @@ final class StateMachineTests: XCTestCase {
         XCTAssertFalse(AppState.idle.holdsAssertion)
         XCTAssertFalse(AppState.paused.holdsAssertion)
     }
+
+    func test_holding_cameraUnavailable_inputOnly() {
+        XCTAssertEqual(.inputOnly, StateMachine.transition(from: .holding, on: .cameraUnavailable))
+    }
+
+    func test_releasing_cameraUnavailable_inputOnly() {
+        XCTAssertEqual(.inputOnly, StateMachine.transition(from: .releasing, on: .cameraUnavailable))
+    }
+
+    func test_idle_cameraUnavailable_staysIdle() {
+        XCTAssertEqual(.idle, StateMachine.transition(from: .idle, on: .cameraUnavailable))
+    }
+
+    func test_paused_cameraUnavailable_staysPaused() {
+        XCTAssertEqual(.paused, StateMachine.transition(from: .paused, on: .cameraUnavailable))
+    }
 }
