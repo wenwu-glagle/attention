@@ -1,0 +1,311 @@
+# Attention — Design Notes & Verified Behavior
+
+This document records the design decisions, root causes discovered during
+implementation, and verified runtime behavior that were worked out after the
+original spec (`docs/superpowers/specs/2026-06-29-attention-design.md`) was
+written. It is the "why" behind the current code — read it alongside the spec
+when the code seems to differ from the spec (it does, in a few places, and
+those deltas are documented here).
+
+**Last updated:** 2026-06-29
+
+---
+
+## 1. Power assertion type — must be DisplaySleep, not SystemSleep
+
+**This is the single most important fix; without it the app does not work.**
+
+The spec said "IOKit `IOPMAssertionCreateWithName` (`PreventUserIdleSystemSleep`)".
+That is **wrong** for this app's purpose. `PreventUserIdleSystemSleep` blocks
+*system* idle sleep but does **not** block *display* sleep — so the screen
+still dimmed/blanked even with a face detected and the assertion held.
+
+Symptom observed in testing: "检测到人脸、摄像头亮灯,但屏幕最后还是熄了".
+`pmset -g` confirmed it: `sleep prevented by ... Attention` (system sleep was
+blocked) while `displaysleep` still fired (display sleep was not).
+
+**Fix:** `Sources/Asserter.swift` uses
+`kIOPMAssertionTypePreventUserIdleDisplaySleep` (the `caffeinate -d`
+assertion). This keeps the display awake, and since the system can't idle-sleep
+while the display is forced on, it also blocks idle system sleep. Verified at
+runtime: `pmset -g assertions` lists `PreventUserIdleDisplaySleep named:
+"Attention: user present"` under the Attention pid.
+
+The two assertion types (from `caffeinate` man page, for reference):
+- `-d` → `PreventUserIdleDisplaySleep` → blocks **display** sleep (what we want)
+- `-i` → `PreventUserIdleSystemSleep` → blocks **system** idle sleep only
+- `-s` → `PreventSystemSleep` → blocks system sleep (stronger; not needed)
+
+---
+
+## 2. macOS sleep is staged — display sleep ≠ system sleep
+
+`pmset` has **independent** timeouts. The relevant ones:
+
+| Stage | `pmset` key | What happens |
+|-------|-------------|--------------|
+| Display sleep | `displaysleep` | Screen blanks; system still awake (network/processes run) |
+| System sleep | `sleep` | Whole machine sleeps (CPU paused, network down) |
+| Standby/hibernate | `standby` / `hibernatemode` | Deep standby, near-zero power, after hours |
+
+**Display sleep ≠ system sleep.** After the screen blanks the system can still
+download, run processes, wake on network. True machine sleep is the `sleep`
+timeout.
+
+The app only reads `displaysleep` (via `PowerManager` parsing `pmset -g`) and
+holds the `PreventUserIdleDisplaySleep` assertion — so its "keep awake"语义 is
+"keep the screen on" (which also keeps the system from idle-sleeping). When the
+assertion is released, the system proceeds on its own `displaysleep` then
+`sleep` timers.
+
+---
+
+## 3. Clamshell (lid close) is a separate sleep path — unaffected by our assertion
+
+Closing the MacBook lid triggers **clamshell sleep**, which is an *event-driven*
+sleep, not an *idle* sleep. Our `PreventUserIdleDisplaySleep` is an idle-class
+assertion and does **not** block clamshell sleep.
+
+| App state | Lid-close behavior |
+|-----------|--------------------|
+| Enable check (assertion held) | Sleeps normally ✓ |
+| Disable check (assertion released) | Sleeps normally ✓ |
+
+So in both states the Mac sleeps when the lid is closed — the desired behavior.
+No code is needed for this; it falls out of using an idle-class assertion.
+
+macOS clamshell rules (system behavior, app-independent):
+- **Battery** → lid close always sleeps; no idle assertion can prevent it.
+- **AC + external display** → lid close does not sleep (uses external display).
+- **AC, no external display** → lid close usually sleeps.
+
+(This was not physically tested — no lid in the test environment — but follows
+from the documented semantics of `PreventUserIdle*` assertions: they block only
+idle sleep, not event-driven sleep.)
+
+---
+
+## 4. Check timing — assertion held 20s early, camera fires at the sleep edge
+
+`Timing.sleepLeadTime = 20` seconds. The flow at the sleep edge (example with
+`displaysleep = 120s`):
+
+| Idle time | Event | State | Assertion | Camera |
+|-----------|-------|-------|-----------|--------|
+| 100s | `approachingSleep` | `.arming` | **held** (holdsAssertion=true) | off |
+| 120s | `sleepReached` | `.checking` | held | **on** (runCheck) |
+| result | `checkResult` | `.holding` / `.releasing` | held / held | off |
+
+**Important subtlety:** the **assertion** is held 20s before the display-sleep
+threshold (at `.arming`), but the **camera check** only fires when idle reaches
+the threshold (`sleepReached` → `.checking` → `runCheck`). So:
+
+- The screen is protected from blanking 20s early (assertion already held).
+- The camera only opens at the sleep edge — by which time the assertion is
+  already holding the screen awake, so the check has time to complete (cold
+  start + grab + Vision, up to the 6s timeout) without the screen blanking.
+
+This is why the "half-dimmed screen during check" symptom from §1 was a real
+bug: with the wrong assertion type the 20s-early hold did nothing, so by the
+time the check ran the system was already mid-blank. With the correct
+`PreventUserIdleDisplaySleep`, the 20s-early hold actually prevents the blank.
+
+There is also a **skip-path**: if an idle poll misses the lead window (e.g.
+wake-from-sleep, or `displaysleep` shorter than the poll interval),
+`sleepReached` can arrive while still `.active`. The state machine handles
+this: `(.active, .sleepReached) → .checking` (added during Task 8), so the
+check runs immediately rather than being skipped.
+
+---
+
+## 5. No-face releases the assertion immediately — system sleeps without re-waiting
+
+`Timing.noFaceGrace = 0` (was 60s; removed per user request). On no-face:
+
+```
+.checking + checkResult(false) → .releasing (assertion still held this instant)
+  → noFaceGrace=0 → graceElapsed fires on next main runloop tick
+  → .idle → applyAssertion → setHeld(false)  [assertion released, ~ms later]
+```
+
+**Does the system sleep immediately after release?** Not literally the next
+millisecond, but it does **not** wait for a fresh full `displaysleep` timeout.
+Reason: by the time the no-face check ran, idle was already ≥ `displaysleep`
+(the check fires at the sleep edge). The system's idle timer had already
+elapsed; it was only the assertion holding the blank off. Releasing the
+assertion lets powerd proceed — typically within seconds (next powerd check
+cycle), not a full timeout.
+
+**Does not** re-wait a full `displaysleep` cycle. If the user moves the mouse
+during `.releasing`/`.idle` → `inputResumed` → `.active` → assertion re-held,
+idle timer resets, screen stays on.
+
+The 60s grace period was removed because at the sleep edge there's no point
+holding the screen awake against a possible false negative — the user is
+already at the point of leaving.
+
+---
+
+## 6. Adaptive polling — long far from the edge, short near it
+
+Replaced the fixed 5s repeating poll with a one-shot timer re-armed each tick
+(`IdleMonitor.nextPollInterval`):
+
+- Idle **far** from the sleep edge → `longPollInterval` (30s) — barely wakes
+  during active input.
+- Idle **within** the short window of the lead (≥ `lead − 2×sleepLeadTime`) →
+  `idlePollInterval` (5s) — catches the edge promptly.
+
+With `displaysleep=120, sleepLeadTime=20`: short window starts at idle 60s,
+so polling switches 60s→5s well before the 100s lead point. The edge is caught
+within ~5s.
+
+The one-shot re-arm skips re-arming when the state is `.disabled` (the poll is
+stopped mid-tick on disable). Measured CPU during active input: 0.0%, ~45 MB
+RSS — well within the spec KPIs.
+
+---
+
+## 7. Camera check: first-run permission + cold start
+
+`PresenceChecker` opens a pulsed `AVCaptureSession` (one frame → Vision
+`VNDetectFaceRectanglesRequest` → tear down). Key details verified during
+implementation:
+
+- **Permission prompt does not eat the timeout.** The 6s capture timeout starts
+  only in `runCapture`, *after* the TCC `requestAccess` prompt resolves. So the
+  first-run authorization dialog doesn't consume the capture window. (Was 4s,
+  widened to 6s for AVCaptureSession cold-start + auto-exposure settle headroom.)
+- **One-shot completion guard.** A lock-protected `finish` ensures `completion`
+  fires exactly once even if the timeout and a late in-flight frame race.
+  Without it, a double-fire could spuriously flip coordinator state.
+- **Retain cycle broken on both paths.** `AVCaptureVideoDataOutput` retains its
+  sample-buffer delegate strongly. The cycle `session → output → grabber →
+  onFirstFrame closure → session` is broken by nilling `onFirstFrame` on the
+  capture queue, both in `captureOutput` (frame arrives) and in the timeout
+  closure (no frame). Previously leaked one session graph per timed-out check.
+- **`if session.isRunning` guard removed** from the timeout path — with the
+  one-shot `finish` guard it was redundant, and it caused a permanent
+  coordinator hang when `startRunning()` silently failed (camera in use),
+  because `finish(.timeout)` never fired.
+- **Privacy:** the single `CVPixelBuffer` is held only by `VNImageRequestHandler`
+  during `perform`, then dropped. Never stored, logged, or retained. The UI and
+  logs emit only `Bool`/state. `PresenceChecker` is the sole camera touchpoint.
+
+---
+
+## 8. Check outcome reporting — failures are recorded too
+
+"Last check" in the menu records **every** check completion via the
+`checkCompleted` callback, including failures:
+
+- `faceDetected` / `noFace` — successful detection
+- `inconclusive` — transient failure (timeout / capture error), recorded so the
+  user sees the check was attempted
+
+Previously only checks reaching `.holding`/`.releasing` updated "Last check";
+transient failures went `.checkFailed → .arming` and were never recorded — so
+on first run (where cold start often exceeded the old 4s timeout) the menu
+stayed "Last check: —". The `checkCompleted` callback (fired from `runCheck`
+for all branches) fixes this.
+
+Permission denial / no camera → `.inputOnly` and is **not** recorded as a check
+(no real check ran).
+
+---
+
+## 9. The "Active" state is input-assumed, not camera-confirmed
+
+`AppState.active` is entered only on app launch or on `inputResumed` (idle < 5s
+— recent keyboard/mouse). It is **not** the result of a camera check. The menu
+text reflects this: "Active — recent input (assumed present)". A camera-confirmed
+presence is `.holding` ("Holding awake — face detected").
+
+So while typing/moving, the app holds the assertion (screen stays on) on the
+*assumption* that input ⇒ present, and never opens the camera. The camera only
+opens at the sleep edge. This is the core energy/privacy tradeoff of the design.
+
+---
+
+## 10. Manual check toggle (Enable / Disable)
+
+Menu item "Disable check" / "Enable check" toggles a `.disabled` state:
+- Stops the idle poll (no idle edge, no camera).
+- Cancels timers, **releases the assertion** → system sleeps normally.
+- Menu shows "Checking off — system sleeps normally"; icon → moon.
+- Re-enabling → `.active`, resumes polling.
+
+From `.inputOnly`, "Run check now" is guarded to a no-op (was previously
+harmful: `process(sleepReached)` from `.inputOnly` → `.idle` would release the
+assertion). "Run check now" only meaningfully triggers a check from
+`.active`/`.arming`.
+
+---
+
+## 11. Menu icon — coffee/moon, not an eye
+
+The original `👁`/`·` emoji looked out of place and the eye read as surveillance.
+Now uses SF Symbol template images (`cup.and.saucer` / `moon`) — monochrome,
+adapts to the menu bar appearance. Coffee cup = keeping awake (the
+Caffeine/Amphetamine convention); moon = not holding, system may sleep.
+`isTemplate = true` so it renders as proper white line art.
+
+---
+
+## 12. System display-sleep value shown in the menu
+
+A "Display sleep: N min" menu line (or "never" when `displaysleep=0`) reads the
+cached `pmset` value via `AppCoordinator.currentDisplaySleepSeconds` (locked).
+Refreshed on menu open (`menuNeedsUpdate`) and via "Re-read display sleep
+setting".
+
+---
+
+## 13. Coordinator concurrency — single NSRecursiveLock
+
+`AppCoordinator` is reached from multiple queues: idle poll on
+`.global(qos: .utility)`, reassess/grace timers on `.main`, presence-check
+completions on the camera/Vision queue, and "Run check now" on `.main`. All
+mutable state (`state`, `checkInFlight`, the timers, `displaySleepSeconds`) is
+serialized through a single `NSRecursiveLock`.
+
+- **Recursive** because `apply → handleSideEffects → runCheck → (synchronous
+  mock) completion → apply` re-enters on the same thread in tests.
+- `stateChanged` / `checkCompleted` are fired under the lock; the
+  `MenuBarController` handlers hop to `DispatchQueue.main.async` (non-blocking),
+  so no deadlock.
+- Tests use a synchronous mock presence checker, so they validate
+  re-entrancy/deadlock but **cannot** catch cross-thread races. The locking is
+  correct by construction; a Thread Sanitizer run on the real-timer paths would
+  be the only empirical confirmation (not yet done).
+
+---
+
+## 14. Key files (where each behavior lives)
+
+| Concern | File |
+|---------|------|
+| Assertion type (DisplaySleep) | `Sources/Asserter.swift` |
+| State transitions + skip-path | `Sources/StateMachine.swift` |
+| Idle edge + adaptive poll interval | `Sources/IdleMonitor.swift` |
+| Real idle time (`kCGAnyInputEventType`) | `Sources/IdleClock.swift` |
+| Pulsed camera + Vision + privacy | `Sources/PresenceChecker.swift` |
+| Wiring, timers, lock, check outcome | `Sources/AppCoordinator.swift` |
+| Timing defaults (lead/grace/poll) | `Sources/Models.swift` |
+| Menu UI, icon, toggle, live status | `UI/MenuBarController.swift` |
+
+---
+
+## 15. Open items / not yet verified
+
+- **Clamshell sleep** (§3): not physically tested — no lid in the environment.
+  Confirmed by assertion-type semantics only.
+- **Thread Sanitizer**: cross-thread race verification on real timers not run (§13).
+- **1-hour KPI reading session** (RAM/CPU/energy/battery/camera duty cycle): the
+  manual checklist in `docs/verification-checklist.md` is still to be filled by
+  a real user session.
+- **Adaptive poll edge case**: if `displaysleep` is set shorter than
+  `longPollInterval` (e.g. `displaysleep=10`), the long poll could skip the lead
+  window entirely and rely on the `(.active, .sleepReached) → .checking` skip-path.
+  Functionally safe (assertion still held at `.arming` if caught, or check runs
+  immediately via skip-path), but worth noting for very short sleep timeouts.

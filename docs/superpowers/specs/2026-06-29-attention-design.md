@@ -1,5 +1,13 @@
 # Attention — Design Document
 
+> **Note:** This is the *original* design as written before implementation.
+> Several decisions changed during implementation (most importantly: the power
+> assertion type must be `PreventUserIdleDisplaySleep`, not
+> `PreventUserIdleSystemSleep` — without this the screen still blanks). The
+> current, accurate behavior and the reasoning behind each change are in
+> **`docs/design-notes.md`** — read that alongside this spec. Where the two
+> differ, `design-notes.md` reflects the actual code.
+
 **Date:** 2026-06-29
 **Status:** Approved (pending user spec review)
 **Target platform:** macOS-first (pure Swift). Windows is a future possibility, re-evaluated when concrete; no Rust core for now.
