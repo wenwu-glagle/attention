@@ -101,13 +101,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     /// Menu-bar icon as a monochrome template image (renders white, adapts to
-    /// the menu bar appearance — no emoji). Open eye = holding the screen awake
-    /// (assertion held); slashed eye = not watching, system may sleep.
+    /// the menu bar appearance — no emoji). Coffee cup = keeping the screen
+    /// awake (assertion held), the same convention as Caffeine/Amphetamine;
+    /// moon = not holding, system may sleep. Avoids the surveillance feel of
+    /// an eye icon.
     private func iconImage() -> NSImage {
         let holding = status.state.holdsAssertion
-        let symbolName = holding ? "eye" : "eye.slash"
+        let symbolName = holding ? "cup.and.saucer" : "moon"
         let base = NSImage(systemSymbolName: symbolName,
-                           accessibilityDescription: holding ? "Attention active" : "Attention idle")!
+                           accessibilityDescription: holding ? "Attention: keeping awake" : "Attention: may sleep")!
         let configured = base.withSymbolConfiguration(symbolConfig) ?? base
         configured.isTemplate = true
         return configured
