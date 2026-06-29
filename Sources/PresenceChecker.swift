@@ -23,6 +23,20 @@ final class PresenceChecker: PresenceDetecting {
     private let timeout: TimeInterval = 4
 
     func check(completion: @escaping (Result<Bool, Swift.Error>) -> Void) {
+        // One-shot guard: the 4s timeout and an in-flight frame on the capture
+        // queue can both fire. Route every completion through `finish` so the
+        // coordinator's `apply()` only ever sees a single result.
+        let lock = NSLock()
+        var hasCompleted = false
+        let finish: (Result<Bool, Swift.Error>) -> Void = { result in
+            lock.lock()
+            let already = hasCompleted
+            if !already { hasCompleted = true }
+            lock.unlock()
+            guard !already else { return }
+            completion(result)
+        }
+
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         switch status {
         case .authorized:
@@ -30,31 +44,31 @@ final class PresenceChecker: PresenceDetecting {
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { granted in
                 if granted {
-                    self.runCapture(completion: completion)
+                    self.runCapture(finish: finish)
                 } else {
-                    completion(.failure(PresenceChecker.Error.authorizationDenied))
+                    finish(.failure(PresenceChecker.Error.authorizationDenied))
                 }
             }
             return
         default:
-            completion(.failure(PresenceChecker.Error.authorizationDenied))
+            finish(.failure(PresenceChecker.Error.authorizationDenied))
             return
         }
-        runCapture(completion: completion)
+        runCapture(finish: finish)
     }
 
-    private func runCapture(completion: @escaping (Result<Bool, Swift.Error>) -> Void) {
+    private func runCapture(finish: @escaping (Result<Bool, Swift.Error>) -> Void) {
         let session = AVCaptureSession()
         session.sessionPreset = .low
 
         guard let camera = AVCaptureDevice.default(for: .video) else {
-            completion(.failure(PresenceChecker.Error.noCamera)); return
+            finish(.failure(PresenceChecker.Error.noCamera)); return
         }
         guard let input = try? AVCaptureDeviceInput(device: camera) else {
-            completion(.failure(PresenceChecker.Error.captureFailed)); return
+            finish(.failure(PresenceChecker.Error.captureFailed)); return
         }
         guard session.canAddInput(input) else {
-            completion(.failure(PresenceChecker.Error.captureFailed)); return
+            finish(.failure(PresenceChecker.Error.captureFailed)); return
         }
         session.addInput(input)
 
@@ -65,7 +79,7 @@ final class PresenceChecker: PresenceDetecting {
         output.alwaysDiscardsLateVideoFrames = true
 
         guard session.canAddOutput(output) else {
-            completion(.failure(PresenceChecker.Error.captureFailed)); return
+            finish(.failure(PresenceChecker.Error.captureFailed)); return
         }
         session.addOutput(output)
 
@@ -73,7 +87,7 @@ final class PresenceChecker: PresenceDetecting {
         grabber.onFirstFrame = { [weak self] pixelBuffer in
             guard let self else { return }
             session.stopRunning()
-            self.detectFace(in: pixelBuffer, completion: completion)
+            self.detectFace(in: pixelBuffer, finish: finish)
         }
 
         // Capture on a background queue; callback hops to completion handler.
@@ -83,7 +97,7 @@ final class PresenceChecker: PresenceDetecting {
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
             if session.isRunning {
                 session.stopRunning()
-                completion(.failure(PresenceChecker.Error.timeout))
+                finish(.failure(PresenceChecker.Error.timeout))
             }
         }
 
@@ -91,18 +105,18 @@ final class PresenceChecker: PresenceDetecting {
     }
 
     private func detectFace(in pixelBuffer: CVPixelBuffer,
-                            completion: @escaping (Result<Bool, Swift.Error>) -> Void) {
+                            finish: @escaping (Result<Bool, Swift.Error>) -> Void) {
         let request = VNDetectFaceRectanglesRequest { request, _ in
             let faces = (request.results as? [VNFaceObservation]) ?? []
             // pixelBuffer drops out of scope here -> discarded.
-            completion(.success(!faces.isEmpty))
+            finish(.success(!faces.isEmpty))
         }
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try handler.perform([request])
             } catch {
-                completion(.failure(PresenceChecker.Error.captureFailed))
+                finish(.failure(PresenceChecker.Error.captureFailed))
             }
         }
     }
@@ -120,5 +134,9 @@ private final class FrameGrabber: NSObject, AVCaptureVideoDataOutputSampleBuffer
               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         fired = true
         onFirstFrame?(buffer)
+        // Release the closure's strong capture of the AVCaptureSession,
+        // breaking the session->output->grabber->closure->session retain
+        // cycle (AVCaptureVideoDataOutput retains its delegate strongly).
+        onFirstFrame = nil
     }
 }
