@@ -99,4 +99,33 @@ final class AppCoordinatorTests: XCTestCase {
         XCTAssertEqual(presence.checkCount, 2)
         XCTAssertEqual(coordinator.state, .holding)
     }
+
+    func test_disabling_releasesAssertion_andStopsChecks() {
+        let (coordinator, _, asserter, presence) = makeCoordinator()
+        coordinator.process(idleSeconds: 0)        // active (held)
+        XCTAssertTrue(asserter.held)
+
+        coordinator.setCheckingEnabled(false)      // -> disabled
+
+        XCTAssertEqual(coordinator.state, .disabled)
+        XCTAssertFalse(asserter.held)              // assertion released: system sleeps normally
+
+        // While disabled, an idle edge must NOT trigger a check (poll is stopped).
+        let checksBefore = presence.checkCount
+        coordinator.process(idleSeconds: 300)
+        XCTAssertEqual(presence.checkCount, checksBefore)
+    }
+
+    func test_reenabling_returnsToActive_andResumesChecks() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        coordinator.setCheckingEnabled(false)      // disabled
+        XCTAssertEqual(coordinator.state, .disabled)
+
+        coordinator.setCheckingEnabled(true)       // -> active
+        XCTAssertEqual(coordinator.state, .active)
+
+        // Poll resumed: an idle edge now triggers a check again.
+        coordinator.process(idleSeconds: 300)      // sleepReached -> checking -> runCheck
+        XCTAssertEqual(presence.checkCount, 1)
+    }
 }

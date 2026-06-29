@@ -10,13 +10,14 @@ enum AppState: Equatable {
     case idle        // no assertion; system may sleep
     case inputOnly   // camera unavailable; hold assertion on input, release on idle
     case paused      // displaysleep=0 (never sleep); app is a no-op
+    case disabled    // user manually turned checking off; no poll, no camera, system sleeps normally
 
     /// Whether the IOKit power assertion should be held in this state.
     var holdsAssertion: Bool {
         switch self {
         case .active, .arming, .checking, .holding, .releasing, .inputOnly:
             return true
-        case .idle, .paused:
+        case .idle, .paused, .disabled:
             return false
         }
     }
@@ -35,6 +36,8 @@ enum AppEvent: Equatable {
     case cameraBecameAvailable
     case displaySleepDisabled   // displaysleep=0 detected
     case displaySleepEnabled    // displaysleep became >0 again
+    case checkDisabled          // user turned checking off
+    case checkEnabled           // user turned checking back on
 }
 
 /// Configurable timing constants. All in seconds.

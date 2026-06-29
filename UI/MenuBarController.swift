@@ -7,6 +7,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private var stateItem: NSMenuItem!
     private var lastCheckItem: NSMenuItem!
     private var displaySleepItem: NSMenuItem!
+    private var toggleItem: NSMenuItem!
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -48,6 +49,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         resleep.target = self
         menu.addItem(resleep)
 
+        // Manual checking toggle: label flips based on current state.
+        let toggle = NSMenuItem(title: toggleCheckTitle(),
+                                action: #selector(toggleChecking), keyEquivalent: "c")
+        toggle.target = self
+        menu.addItem(toggle)
+        self.toggleItem = toggle
+
         menu.addItem(.separator())
 
         let quit = NSMenuItem(title: "Quit Attention", action: #selector(quit), keyEquivalent: "q")
@@ -64,6 +72,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         stateItem.title = stateTitle()
         lastCheckItem.title = lastCheckTitle()
         displaySleepItem.title = displaySleepTitle()
+        toggleItem.title = toggleCheckTitle()
         statusItem.button?.image = iconImage()
     }
 
@@ -81,6 +90,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         stateItem.title = stateTitle()
         lastCheckItem.title = lastCheckTitle()
         displaySleepItem.title = displaySleepTitle()
+        toggleItem.title = toggleCheckTitle()
         statusItem.button?.image = iconImage()
     }
 
@@ -96,7 +106,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         case .idle: return "Idle — system may sleep"
         case .inputOnly: return "Camera unavailable — holding on input"
         case .paused: return "Display never sleeps — app idle"
+        case .disabled: return "Checking off — system sleeps normally"
         }
+    }
+
+    /// Toggle item label: shows the action available, not the current state.
+    /// When checking is ON, offer to disable; when OFF, offer to enable.
+    private func toggleCheckTitle() -> String {
+        status.state == .disabled ? "Enable check" : "Disable check"
     }
 
     private func lastCheckTitle() -> String {
@@ -152,6 +169,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func refreshDisplaySleep() {
         coordinator.refreshDisplaySleep()
+    }
+
+    @objc private func toggleChecking() {
+        coordinator.setCheckingEnabled(status.state != .disabled)
     }
 
     @objc private func quit() {

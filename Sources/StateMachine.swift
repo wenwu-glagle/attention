@@ -11,6 +11,12 @@ enum StateMachine {
         case (.paused, .displaySleepEnabled):
             return .active
 
+        // Manual checking toggle. Disabling works from any active state and
+        // stops detection (the coordinator also stops the idle poll); re-enabling
+        // returns to .active (present-assumed) and restarts the poll.
+        case (.disabled, .checkEnabled):
+            return .active
+
         // Camera availability.
         case (.active, .cameraUnavailable), (.arming, .cameraUnavailable),
              (.checking, .cameraUnavailable), (.holding, .cameraUnavailable), (.releasing, .cameraUnavailable):
@@ -55,6 +61,10 @@ enum StateMachine {
         // Input-only (camera unavailable): release at the sleep edge.
         case (.inputOnly, .sleepReached):
             return .idle
+
+        // Manual toggle off: from any state, stop checking.
+        case (_, .checkDisabled):
+            return .disabled
 
         // No defined transition: stay put (defensive).
         default:

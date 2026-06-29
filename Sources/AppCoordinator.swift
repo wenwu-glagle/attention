@@ -56,18 +56,29 @@ final class AppCoordinator {
 
     func start() {
         withLock {
-            let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-            timer.schedule(deadline: .now() + timing.idlePollInterval,
-                           repeating: timing.idlePollInterval)
-            timer.setEventHandler { [weak self] in self?.tick() }
-            timer.resume()
-            pollTimer = timer
+            startPolling()
         }
+    }
+
+    /// Create/resume the idle-poll timer. Caller holds the lock.
+    private func startPolling() {
+        guard pollTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        timer.schedule(deadline: .now() + timing.idlePollInterval,
+                       repeating: timing.idlePollInterval)
+        timer.setEventHandler { [weak self] in self?.tick() }
+        timer.resume()
+        pollTimer = timer
+    }
+
+    /// Cancel the idle-poll timer. Caller holds the lock.
+    private func stopPolling() {
+        pollTimer?.cancel(); pollTimer = nil
     }
 
     func stop() {
         withLock {
-            pollTimer?.cancel(); pollTimer = nil
+            stopPolling()
             cancelTimers()
             sleepController.setHeld(false)
         }
@@ -117,9 +128,23 @@ final class AppCoordinator {
             scheduleReassess()
         case (.releasing, _):
             scheduleGrace()
+        case (.disabled, _):
+            // Manual off: stop polling so no idle edge / camera check runs,
+            // and let the system sleep on its normal timer.
+            stopPolling()
+        case (.active, .checkEnabled):
+            // Re-enabled: resume the idle poll.
+            startPolling()
         default:
             break
         }
+    }
+
+    /// Toggle checking on/off. When off, the coordinator stops polling and
+    /// releases the power assertion (system sleeps normally); the menu shows
+    /// "Enable check". When back on, it returns to .active and resumes polling.
+    func setCheckingEnabled(_ enabled: Bool) {
+        apply(enabled ? .checkEnabled : .checkDisabled)
     }
 
     // MARK: - Check
