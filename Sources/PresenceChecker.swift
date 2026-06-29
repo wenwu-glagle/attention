@@ -17,6 +17,16 @@ final class PresenceChecker: PresenceDetecting {
         case authorizationDenied
         case captureFailed
         case timeout
+
+        /// True for errors where the camera is unavailable (denied / no hardware),
+        /// meaning presence detection can't work and the app should fall back to
+        /// input-only mode. False for transient errors (retry at next idle edge).
+        var isUnavailable: Bool {
+            switch self {
+            case .noCamera, .authorizationDenied: return true
+            case .captureFailed, .timeout: return false
+            }
+        }
     }
 
     /// Timeout for the whole check (cold start + grab + detect).

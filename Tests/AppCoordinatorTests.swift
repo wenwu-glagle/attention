@@ -80,4 +80,23 @@ final class AppCoordinatorTests: XCTestCase {
         XCTAssertFalse(asserter.held)
         XCTAssertEqual(presence.checkCount, 0)
     }
+
+    func test_cameraDenied_degradesToInputOnly() {
+        let (coordinator, _, asserter, presence) = makeCoordinator()
+        presence.nextResult = .failure(PresenceChecker.Error.authorizationDenied)
+        coordinator.process(idleSeconds: 0)        // active
+        coordinator.process(idleSeconds: 300)      // sleepReached -> checking -> runCheck -> denied -> cameraUnavailable -> inputOnly
+        XCTAssertEqual(coordinator.state, .inputOnly)
+        XCTAssertTrue(asserter.held)  // inputOnly holds the assertion (release on sleepReached)
+    }
+
+    func test_holding_reassess_rechecks() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        presence.nextResult = .success(true)
+        coordinator.process(idleSeconds: 0)        // active
+        coordinator.process(idleSeconds: 300)      // -> checking -> face -> holding (checkCount 1)
+        coordinator.fireReassessTimer()            // reassessElapsed -> checking -> runCheck -> face -> holding (checkCount 2)
+        XCTAssertEqual(presence.checkCount, 2)
+        XCTAssertEqual(coordinator.state, .holding)
+    }
 }

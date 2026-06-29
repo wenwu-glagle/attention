@@ -111,9 +111,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     // MARK: - Actions
 
     @objc private func runCheckNow() {
-        // From .active this drives .checking via the sleepReached transition
-        // (Task 8 fix); triggers a single presence check.
-        coordinator.process(idleSeconds: coordinator.displaySleepSecondsForcedCheck())
+        // Only meaningful from active/arming (drives .checking via sleepReached).
+        // From other states a forced check is a no-op to avoid harmful side
+        // effects (e.g. .inputOnly -> .idle would release the assertion).
+        switch status.state {
+        case .active, .arming:
+            coordinator.process(idleSeconds: coordinator.displaySleepSecondsForcedCheck())
+        default:
+            break
+        }
     }
 
     @objc private func refreshDisplaySleep() {
