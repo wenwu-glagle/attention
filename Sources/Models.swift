@@ -42,7 +42,8 @@ enum AppEvent: Equatable {
 
 /// Configurable timing constants. All in seconds.
 struct Timing {
-    var idlePollInterval: TimeInterval = 5
+    var idlePollInterval: TimeInterval = 5      // short interval: near the sleep edge
+    var longPollInterval: TimeInterval = 30     // long interval: far from the edge
     var sleepLeadTime: TimeInterval = 20
     var reassessInterval: TimeInterval = 120
     var noFaceGrace: TimeInterval = 60

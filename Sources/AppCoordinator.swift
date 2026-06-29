@@ -60,12 +60,19 @@ final class AppCoordinator {
         }
     }
 
-    /// Create/resume the idle-poll timer. Caller holds the lock.
+    /// Create/resume the idle-poll timer as a one-shot. After each tick the
+    /// timer is re-armed with an adaptive interval (short near the sleep edge,
+    /// long when idle is far from it) so the app barely wakes while the user
+    /// is actively inputting. Caller holds the lock.
     private func startPolling() {
         guard pollTimer == nil else { return }
+        armPoll(after: timing.idlePollInterval)
+    }
+
+    /// (Re)arm a one-shot poll timer for `interval` seconds. Caller holds the lock.
+    private func armPoll(after interval: TimeInterval) {
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        timer.schedule(deadline: .now() + timing.idlePollInterval,
-                       repeating: timing.idlePollInterval)
+        timer.schedule(deadline: .now() + interval, repeating: .never)
         timer.setEventHandler { [weak self] in self?.tick() }
         timer.resume()
         pollTimer = timer
@@ -87,6 +94,18 @@ final class AppCoordinator {
     private func tick() {
         let idle = clock.secondsSinceLastInput()
         process(idleSeconds: idle)
+        // Re-arm the one-shot poll with an adaptive interval — but only if the
+        // coordinator is still polling (process may have stopped it, e.g. on
+        // transition to .disabled). Reads state/displaySleepSeconds under the lock.
+        withLock {
+            guard pollTimer != nil, state != .disabled else { return }
+            let interval = IdleMonitor.nextPollInterval(
+                idleSeconds: idle,
+                displaySleepSeconds: displaySleepSeconds,
+                timing: timing
+            )
+            armPoll(after: interval)
+        }
     }
 
     // MARK: - Routing (testable)
