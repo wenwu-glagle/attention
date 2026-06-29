@@ -30,6 +30,11 @@ enum StateMachine {
             return .arming
         case (.arming, .sleepReached):
             return .checking
+        // A skipped idle poll / wake-from-sleep can jump straight to the threshold
+        // while still active (missed the lead window): check immediately rather
+        // than staying active and skipping presence detection.
+        case (.active, .sleepReached):
+            return .checking
 
         // Checking results.
         case (.checking, .checkResult(let face)):

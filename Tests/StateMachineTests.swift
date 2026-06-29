@@ -11,6 +11,10 @@ final class StateMachineTests: XCTestCase {
         XCTAssertEqual(.checking, StateMachine.transition(from: .arming, on: .sleepReached))
     }
 
+    func test_active_sleepReached_checks() {
+        XCTAssertEqual(.checking, StateMachine.transition(from: .active, on: .sleepReached))
+    }
+
     func test_checking_face_holds() {
         XCTAssertEqual(.holding, StateMachine.transition(from: .checking, on: .checkResult(facePresent: true)))
     }
