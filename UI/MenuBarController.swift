@@ -81,11 +81,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private func stateTitle() -> String {
         switch status.state {
-        case .active: return "Active — user present"
-        case .arming: return "Arming — about to check"
+        case .active: return "Active — recent input (assumed present)"
+        case .arming: return "Arming — about to check presence"
         case .checking: return "Checking presence…"
         case .holding: return "Holding awake — face detected"
-        case .releasing: return "Releasing — no face (grace)"
+        case .releasing: return "No face detected — grace period"
         case .idle: return "Idle — system may sleep"
         case .inputOnly: return "Camera unavailable — holding on input"
         case .paused: return "Display never sleeps — app idle"
