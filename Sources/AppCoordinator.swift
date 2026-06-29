@@ -24,6 +24,10 @@ final class AppCoordinator {
 
     private(set) var state: AppState = .active
     var stateChanged: ((AppState) -> Void)?
+    /// Fired for EVERY check completion (face / no-face / inconclusive), so the
+    /// UI can record "Last check" even when a check fails and never reaches
+    /// .holding/.releasing.
+    var checkCompleted: ((CheckOutcome) -> Void)?
 
     private var pollTimer: DispatchSourceTimer?
     private var reassessTimer: DispatchSourceTimer?
@@ -183,6 +187,7 @@ final class AppCoordinator {
                 self.checkInFlight = false
                 switch result {
                 case .success(let face):
+                    self.checkCompleted?(face ? .faceDetected : .noFace)
                     self.apply(.checkResult(facePresent: face))
                 case .failure(let error):
                     // Unavailable camera (denied / no hardware): fall back to
@@ -190,8 +195,13 @@ final class AppCoordinator {
                     // holding the assertion forever. Transient errors re-arm.
                     if let presenceError = error as? PresenceChecker.Error,
                        presenceError.isUnavailable {
+                        // Permission denial / no camera: not really a "check" that
+                        // ran — don't record it as inconclusive.
                         self.apply(.cameraUnavailable)
                     } else {
+                        // Transient (timeout/capture): a check ran but couldn't
+                        // conclude. Record it so the user sees it was attempted.
+                        self.checkCompleted?(.inconclusive)
                         self.apply(.checkFailed)
                     }
                 }

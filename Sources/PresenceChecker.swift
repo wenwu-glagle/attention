@@ -29,8 +29,11 @@ final class PresenceChecker: PresenceDetecting {
         }
     }
 
-    /// Timeout for the whole check (cold start + grab + detect).
-    private let timeout: TimeInterval = 4
+    /// Timeout for the capture (cold start + grab + detect). Only starts once
+    /// `runCapture` begins, so the TCC permission prompt does NOT eat into it.
+    /// Generous because AVCaptureSession cold-start + auto-exposure settle can
+    /// take ~1s on first use.
+    private let timeout: TimeInterval = 6
 
     func check(completion: @escaping (Result<Bool, Swift.Error>) -> Void) {
         // One-shot guard: the 4s timeout and an in-flight frame on the capture

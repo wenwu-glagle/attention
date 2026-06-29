@@ -100,6 +100,36 @@ final class AppCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.state, .holding)
     }
 
+    func test_failedCheck_reportsInconclusive() {
+        // A transient failure (timeout/capture) should still report a completed
+        // check as .inconclusive, so the UI's "Last check" updates — previously
+        // failures went .checkFailed -> .arming and were never recorded.
+        let (coordinator, _, _, presence) = makeCoordinator()
+        var reported: CheckOutcome?
+        coordinator.checkCompleted = { reported = $0 }
+
+        presence.nextResult = .failure(PresenceChecker.Error.timeout)
+        coordinator.process(idleSeconds: 0)
+        coordinator.process(idleSeconds: 300)      // -> checking -> runCheck -> timeout -> inconclusive
+
+        XCTAssertEqual(reported, .inconclusive)
+    }
+
+    func test_successfulCheck_reportsFaceOrNoFace() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        var reported: CheckOutcome?
+        coordinator.checkCompleted = { reported = $0 }
+
+        presence.nextResult = .success(true)
+        coordinator.process(idleSeconds: 0)
+        coordinator.process(idleSeconds: 300)      // -> face
+        XCTAssertEqual(reported, .faceDetected)
+
+        presence.nextResult = .success(false)
+        coordinator.fireReassessTimer()            // holding -> checking -> no face
+        XCTAssertEqual(reported, .noFace)
+    }
+
     func test_disabling_releasesAssertion_andStopsChecks() {
         let (coordinator, _, asserter, presence) = makeCoordinator()
         coordinator.process(idleSeconds: 0)        // active (held)

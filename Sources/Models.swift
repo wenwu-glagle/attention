@@ -50,3 +50,12 @@ struct Timing {
 
     static let `default` = Timing()
 }
+
+/// Outcome of a single presence check. Shared with the UI (does not depend on
+/// AppKit), so the coordinator can report check completion for all three cases
+/// — including failures, which otherwise never reach .holding/.releasing.
+enum CheckOutcome: Equatable {
+    case faceDetected
+    case noFace
+    case inconclusive   // check ran but failed/timed out
+}

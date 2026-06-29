@@ -18,6 +18,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             // Coordinator posts from various queues; hop to main before touching AppKit.
             DispatchQueue.main.async { self?.handleStateChange(state) }
         }
+        coordinator.checkCompleted = { [weak self] outcome in
+            DispatchQueue.main.async { self?.handleCheckCompleted(outcome) }
+        }
         buildMenu()
     }
 
@@ -79,12 +82,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     // MARK: - State changes
 
     private func handleStateChange(_ state: AppState) {
-        // A check just completed when we enter holding (face) or releasing (no face).
-        if state == .holding {
-            status.recordCheck(faceDetected: true)
-        } else if state == .releasing {
-            status.recordCheck(faceDetected: false)
-        }
         status.update(state: state)
         // Update live (the menu may be open during a transition).
         stateItem.title = stateTitle()
@@ -92,6 +89,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         displaySleepItem.title = displaySleepTitle()
         toggleItem.title = toggleCheckTitle()
         statusItem.button?.image = iconImage()
+    }
+
+    private func handleCheckCompleted(_ outcome: CheckOutcome) {
+        status.recordCheck(outcome)
+        lastCheckItem.title = lastCheckTitle()
     }
 
     // MARK: - Titles
@@ -118,7 +120,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private func lastCheckTitle() -> String {
         guard let date = status.lastCheckDate else { return "Last check: —" }
-        let faceText = (status.lastCheckFaceDetected == true) ? "face detected ✓" : "no face"
+        let faceText: String
+        switch status.lastCheckOutcome {
+        case .faceDetected: faceText = "face detected ✓"
+        case .noFace: faceText = "no face"
+        case .inconclusive: faceText = "inconclusive (check failed)"
+        case .none: faceText = "—"
+        }
         let formatter = RelativeDateTimeFormatter()
         let relative = formatter.localizedString(for: date, relativeTo: Date())
         return "Last check: \(relative) — \(faceText)"
