@@ -11,7 +11,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         self.coordinator = coordinator
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
-        statusItem.button?.title = iconTitle()
+        statusItem.button?.image = iconImage()
         coordinator.stateChanged = { [weak self] state in
             // Coordinator posts from various queues; hop to main before touching AppKit.
             DispatchQueue.main.async { self?.handleStateChange(state) }
@@ -58,7 +58,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         stateItem.title = stateTitle()
         lastCheckItem.title = lastCheckTitle()
-        statusItem.button?.title = iconTitle()
+        statusItem.button?.image = iconImage()
     }
 
     // MARK: - State changes
@@ -74,7 +74,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         // Update live (the menu may be open during a transition).
         stateItem.title = stateTitle()
         lastCheckItem.title = lastCheckTitle()
-        statusItem.button?.title = iconTitle()
+        statusItem.button?.image = iconImage()
     }
 
     // MARK: - Titles
@@ -100,13 +100,20 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         return "Last check: \(relative) — \(faceText)"
     }
 
-    private func iconTitle() -> String {
-        // active/standby per spec: dimmed when the assertion is released.
-        switch status.state {
-        case .idle, .paused: return "·"
-        default: return "👁"
-        }
+    /// Menu-bar icon as a monochrome template image (renders white, adapts to
+    /// the menu bar appearance — no emoji). Open eye = holding the screen awake
+    /// (assertion held); slashed eye = not watching, system may sleep.
+    private func iconImage() -> NSImage {
+        let holding = status.state.holdsAssertion
+        let symbolName = holding ? "eye" : "eye.slash"
+        let base = NSImage(systemSymbolName: symbolName,
+                           accessibilityDescription: holding ? "Attention active" : "Attention idle")!
+        let configured = base.withSymbolConfiguration(symbolConfig) ?? base
+        configured.isTemplate = true
+        return configured
     }
+
+    private let symbolConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
 
     // MARK: - Actions
 
