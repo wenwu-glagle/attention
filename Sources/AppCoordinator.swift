@@ -220,6 +220,13 @@ final class AppCoordinator {
     }
 
     private func scheduleGrace() {
+        // No grace period: release the assertion immediately so the system can
+        // sleep on its normal timer (we're already at the sleep edge when this
+        // fires, so there's no point holding the screen awake).
+        if timing.noFaceGrace <= 0 {
+            DispatchQueue.main.async { [weak self] in self?.apply(.graceElapsed) }
+            return
+        }
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + timing.noFaceGrace)
         timer.setEventHandler { [weak self] in self?.apply(.graceElapsed) }

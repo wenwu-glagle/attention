@@ -56,14 +56,16 @@ final class AppCoordinatorTests: XCTestCase {
         XCTAssertTrue(asserter.held)
     }
 
-    func test_noFace_releasesAfterGrace() {
+    func test_noFace_releasesAssertion() {
         let (coordinator, _, asserter, presence) = makeCoordinator()
         presence.nextResult = .success(false)
         coordinator.process(idleSeconds: 0)
-        coordinator.process(idleSeconds: 300)      // -> releasing (still held during grace)
+        coordinator.process(idleSeconds: 300)      // -> releasing (assertion still held this instant)
         XCTAssertTrue(asserter.held)
+        // With noFaceGrace = 0 the coordinator auto-fires graceElapsed; the test
+        // hook fires it synchronously to verify the release.
         coordinator.fireGraceTimer()
-        XCTAssertFalse(asserter.held)
+        XCTAssertFalse(asserter.held)              // -> idle: assertion released, system may sleep
     }
 
     func test_inputDuringIdle_releasesBackToActive() {

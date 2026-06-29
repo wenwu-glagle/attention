@@ -46,7 +46,7 @@ struct Timing {
     var longPollInterval: TimeInterval = 30     // long interval: far from the edge
     var sleepLeadTime: TimeInterval = 20
     var reassessInterval: TimeInterval = 120
-    var noFaceGrace: TimeInterval = 60
+    var noFaceGrace: TimeInterval = 0       // no grace: release immediately so the system can sleep
 
     static let `default` = Timing()
 }
