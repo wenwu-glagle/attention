@@ -39,11 +39,20 @@ targets:
     deploymentTarget: "13.0"
     sources:
       - path: Tests
+    info:
+      path: Tests/Info.plist
+      properties:
+        CFBundleName: AttentionTests
+        CFBundleExecutable: AttentionTests
+        CFBundlePackageType: BNDL
     dependencies:
       - target: Attention
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.attention.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Automatic
         BUNDLE_LOADER: "$(TEST_HOST)"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Attention.app/Contents/MacOS/Attention"
 schemes:
