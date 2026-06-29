@@ -1,0 +1,241 @@
+import Foundation
+import os
+
+/// Owns the idle poll, timers, and routes events through the state machine to
+/// the collaborators. `process(idleSeconds:)` is the testable entry point;
+/// `start()`/`stop()` attach a real poll timer.
+///
+/// All mutable state (`state`, `checkInFlight`, the timers, `displaySleepSeconds`)
+/// is touched from several queues — the idle poll on `.global(qos:.utility)`,
+/// the reassess/grace timers on `.main`, presence-check completions on the
+/// camera/Vision queue, and "Run check now" on `.main`. A single
+/// `NSRecursiveLock` serializes every access. The lock is recursive because
+/// `apply` → `handleSideEffects` → `runCheck` → (synchronous mock) completion →
+/// `apply` re-enters on the same thread during tests; a non-recursive lock would
+/// deadlock. The locked paths stay fully synchronous — no `async` hops — so
+/// tests can assert state immediately after `process`/`fireGraceTimer` return.
+final class AppCoordinator {
+
+    let clock: IdleClock
+    let sleepController: SleepController
+    let presence: PresenceDetecting
+    var displaySleepSeconds: TimeInterval
+    let timing: Timing
+
+    private(set) var state: AppState = .active
+    var stateChanged: ((AppState) -> Void)?
+
+    private var pollTimer: DispatchSourceTimer?
+    private var reassessTimer: DispatchSourceTimer?
+    private var graceTimer: DispatchSourceTimer?
+    private var checkInFlight = false
+
+    private let lock = NSRecursiveLock()
+
+    init(clock: IdleClock, asserter: Asserter, presence: PresenceDetecting,
+         displaySleepSeconds: TimeInterval, timing: Timing = .default) {
+        self.clock = clock
+        self.sleepController = SleepController(asserter: asserter)
+        self.presence = presence
+        self.displaySleepSeconds = displaySleepSeconds
+        self.timing = timing
+        // Start active: assume present, hold the assertion.
+        applyAssertion(for: state)
+    }
+
+    /// Run `body` while holding the recursive lock. Re-entrant: callers that
+    /// already hold the lock (e.g. `apply` → `runCheck` → completion → `apply`)
+    /// do not deadlock.
+    private func withLock<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    // MARK: - Lifecycle
+
+    func start() {
+        withLock {
+            startPolling()
+        }
+    }
+
+    /// Create/resume the idle-poll timer. Caller holds the lock.
+    private func startPolling() {
+        guard pollTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        timer.schedule(deadline: .now() + timing.idlePollInterval,
+                       repeating: timing.idlePollInterval)
+        timer.setEventHandler { [weak self] in self?.tick() }
+        timer.resume()
+        pollTimer = timer
+    }
+
+    /// Cancel the idle-poll timer. Caller holds the lock.
+    private func stopPolling() {
+        pollTimer?.cancel(); pollTimer = nil
+    }
+
+    func stop() {
+        withLock {
+            stopPolling()
+            cancelTimers()
+            sleepController.setHeld(false)
+        }
+    }
+
+    private func tick() {
+        let idle = clock.secondsSinceLastInput()
+        process(idleSeconds: idle)
+    }
+
+    // MARK: - Routing (testable)
+
+    /// Evaluate current idle time and feed resulting events to the state machine.
+    func process(idleSeconds: TimeInterval) {
+        withLock {
+            let events = IdleMonitor.evaluate(
+                idleSeconds: idleSeconds,
+                displaySleepSeconds: displaySleepSeconds,
+                timing: timing
+            )
+            for event in events {
+                apply(event)
+            }
+        }
+    }
+
+    private func apply(_ event: AppEvent) {
+        withLock {
+            let next = StateMachine.transition(from: state, on: event)
+            guard next != state else { return }
+            Logger.attention.debug("\(String(describing: self.state), privacy: .public) --\(String(describing: event), privacy: .public)--> \(String(describing: next), privacy: .public)")
+            state = next
+            handleSideEffects(for: next, triggeredBy: event)
+            applyAssertion(for: next)
+            stateChanged?(next)
+        }
+    }
+
+    private func handleSideEffects(for state: AppState, triggeredBy event: AppEvent) {
+        // Cancel running reassess/grace timers on any transition.
+        cancelTimers()
+
+        switch (state, event) {
+        case (.checking, _):
+            runCheck()
+        case (.holding, _):
+            scheduleReassess()
+        case (.releasing, _):
+            scheduleGrace()
+        case (.disabled, _):
+            // Manual off: stop polling so no idle edge / camera check runs,
+            // and let the system sleep on its normal timer.
+            stopPolling()
+        case (.active, .checkEnabled):
+            // Re-enabled: resume the idle poll.
+            startPolling()
+        default:
+            break
+        }
+    }
+
+    /// Toggle checking on/off. When off, the coordinator stops polling and
+    /// releases the power assertion (system sleeps normally); the menu shows
+    /// "Enable check". When back on, it returns to .active and resumes polling.
+    func setCheckingEnabled(_ enabled: Bool) {
+        apply(enabled ? .checkEnabled : .checkDisabled)
+    }
+
+    // MARK: - Check
+
+    private func runCheck() {
+        // Guard + set under the lock; the completion (which may fire on the
+        // camera queue) re-acquires it to reset the flag and apply the result.
+        let shouldRun = withLock { () -> Bool in
+            guard !checkInFlight else { return false }
+            checkInFlight = true
+            return true
+        }
+        guard shouldRun else { return }
+        presence.check { [weak self] result in
+            guard let self else { return }
+            self.withLock {
+                self.checkInFlight = false
+                switch result {
+                case .success(let face):
+                    self.apply(.checkResult(facePresent: face))
+                case .failure(let error):
+                    // Unavailable camera (denied / no hardware): fall back to
+                    // input-only instead of looping arming->checking->denied and
+                    // holding the assertion forever. Transient errors re-arm.
+                    if let presenceError = error as? PresenceChecker.Error,
+                       presenceError.isUnavailable {
+                        self.apply(.cameraUnavailable)
+                    } else {
+                        self.apply(.checkFailed)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Timers (test hooks: fireGraceTimer / fireReassessTimer)
+
+    private func scheduleReassess() {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + timing.reassessInterval)
+        timer.setEventHandler { [weak self] in self?.apply(.reassessElapsed) }
+        timer.resume()
+        reassessTimer = timer
+    }
+
+    private func scheduleGrace() {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + timing.noFaceGrace)
+        timer.setEventHandler { [weak self] in self?.apply(.graceElapsed) }
+        timer.resume()
+        graceTimer = timer
+    }
+
+    /// Test hook: fire the grace timer immediately.
+    func fireGraceTimer() { apply(.graceElapsed) }
+    /// Test hook: fire the reassess timer immediately.
+    func fireReassessTimer() { apply(.reassessElapsed) }
+
+    private func cancelTimers() {
+        reassessTimer?.cancel(); reassessTimer = nil
+        graceTimer?.cancel(); graceTimer = nil
+    }
+
+    // MARK: - Assertion
+
+    private func applyAssertion(for state: AppState) {
+        sleepController.setHeld(state.holdsAssertion)
+    }
+
+    // MARK: - Display sleep (menu/test hooks)
+
+    /// Test/menu hook: force a check by pretending idle reached the threshold.
+    func displaySleepSecondsForcedCheck() -> TimeInterval {
+        return withLock { max(displaySleepSeconds, 1) }
+    }
+
+    /// Re-read pmset displaysleep and update the cached value.
+    func refreshDisplaySleep() {
+        PowerManager.displaySleepSeconds { [weak self] seconds in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.withLock { self.displaySleepSeconds = seconds }
+                Logger.attention.info("Display sleep updated to \(seconds, privacy: .public)s")
+                self.stateChanged?(self.withLock { self.state })
+            }
+        }
+    }
+
+    /// Current cached display-sleep timeout in seconds, locked for cross-thread reads.
+    /// 0 means "never sleep" (displaySleep disabled in pmset).
+    var currentDisplaySleepSeconds: TimeInterval {
+        withLock { displaySleepSeconds }
+    }
+}

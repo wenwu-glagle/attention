@@ -1,0 +1,66 @@
+name: Attention
+options:
+  bundleIdPrefix: com.attention
+  deploymentTarget:
+    macOS: "13.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+    ENABLE_TESTABILITY: YES
+targets:
+  Attention:
+    type: application
+    platform: macOS
+    deploymentTarget: "13.0"
+    sources:
+      - path: App
+      - path: Sources
+      - path: UI
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleName: Attention
+        CFBundleExecutable: Attention
+        CFBundlePackageType: APPL
+        LSMinimumSystemVersion: "13.0"
+        LSUIElement: true
+        NSCameraUsageDescription: "Attention needs camera access to check if you're in front of the screen before it sleeps. Frames are processed in memory and never saved."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.attention.app
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+  AttentionTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "13.0"
+    sources:
+      - path: Tests
+    info:
+      path: Tests/Info.plist
+      properties:
+        CFBundleName: AttentionTests
+        CFBundleExecutable: AttentionTests
+        CFBundlePackageType: BNDL
+    dependencies:
+      - target: Attention
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.attention.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Automatic
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Attention.app/Contents/MacOS/Attention"
+schemes:
+  Attention:
+    build:
+      targets:
+        Attention: all
+        AttentionTests: [test]
+    test:
+      targets:
+        - AttentionTests
