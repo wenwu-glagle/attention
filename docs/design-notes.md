@@ -79,6 +79,44 @@ macOS clamshell rules (system behavior, app-independent):
 - **AC + external display** → lid close does not sleep (uses external display).
 - **AC, no external display** → lid close usually sleeps.
 
+### 3a. What else prevents sleep on this Mac (and Claude Code's caffeinate)
+
+When diagnosing "why won't my Mac sleep", `pmset -g` and `pmset -g assertions`
+list every process holding a power assertion. On this machine during
+development, `sleep` showed `sleep prevented by powerd, coreaudiod, caffeinate` —
+**none of which is Attention**. Attention only holds
+`PreventUserIdleDisplaySleep` (it blocks *display* sleep, not system sleep), so
+it shows up under `displaysleep ... (display sleep prevented by Attention)`,
+not under the system-sleep list.
+
+One of those blockers is worth recording because it looks suspicious:
+
+- **`caffeinate -i -t 300`** is spawned by **Claude Code itself** (the `claude`
+  process is its direct parent — verified via `ps -o ppid=`). It is *not* spawned
+  by Attention, and Attention's code never invokes `caffeinate` (its only
+  `Process` use is `PowerManager` running `/usr/bin/pmset` to read `displaysleep`).
+  - `-i` blocks **system idle** sleep only (not display sleep, not clamshell).
+  - `-t 300` means it auto-exits after **5 minutes**.
+  - So Claude Code holds a short-lived (≤5 min) idle-sleep guard while it is
+    actively working (e.g. running a long shell command); it does **not** block
+    sleep persistently when idle. The assertion releases itself after the
+    timeout, and a new one is spawned only when there is fresh activity.
+  - This is unrelated to Attention and does not need to be worked around — but
+    it explains why `pmset` may report "sleep prevented by caffeinate" during a
+    Claude Code session even when Attention is doing nothing.
+
+Other typical non-Attention blockers seen on this Mac:
+- **`powerd`** holding `PreventUserIdleSystemSleep` "Prevent sleep while display
+  is on" — a *consequence* of the screen being on (which Attention may be
+  causing), not Attention blocking system sleep directly.
+- **`coreaudiod`** holding `PreventUserIdleSystemSleep` — an audio session
+  (playback/recording) is active in some app; releases when audio stops.
+
+To let the system actually sleep: release Attention's assertion (enter
+`.idle`/`.disabled` or quit), stop any audio-using app, and let the Claude Code
+`caffeinate` expire (or exit the session). Attention alone, in `.idle`/
+`.disabled`, does not block system sleep.
+
 (This was not physically tested — no lid in the test environment — but follows
 from the documented semantics of `PreventUserIdle*` assertions: they block only
 idle sleep, not event-driven sleep.)
