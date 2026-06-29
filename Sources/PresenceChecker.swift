@@ -91,14 +91,20 @@ final class PresenceChecker: PresenceDetecting {
         }
 
         // Capture on a background queue; callback hops to completion handler.
-        output.setSampleBufferDelegate(grabber, queue: DispatchQueue(label: "com.attention.capture"))
+        // Hoisted to a named local so the timeout closure can nil `onFirstFrame`
+        // on the same serial queue that owns it (avoids a cross-queue data race).
+        let captureQueue = DispatchQueue(label: "com.attention.capture")
+        output.setSampleBufferDelegate(grabber, queue: captureQueue)
 
         // Timeout: never hold the camera open indefinitely.
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-            if session.isRunning {
-                session.stopRunning()
-                finish(.failure(PresenceChecker.Error.timeout))
-            }
+            // Break the session->output->grabber->onFirstFrame->session cycle on
+            // the no-frame path: nil the closure on the capture queue it's owned
+            // by (captureOutput nil's it on the frame-arrives path; whichever
+            // fires first wins cleanly).
+            captureQueue.async { grabber.onFirstFrame = nil }
+            session.stopRunning()
+            finish(.failure(PresenceChecker.Error.timeout))
         }
 
         session.startRunning()
