@@ -203,7 +203,14 @@ final class AppCoordinator {
                 guard let self else { return }
                 self.withLock { self.displaySleepSeconds = seconds }
                 Logger.attention.info("Display sleep updated to \(seconds, privacy: .public)s")
+                self.stateChanged?(self.withLock { self.state })
             }
         }
+    }
+
+    /// Current cached display-sleep timeout in seconds, locked for cross-thread reads.
+    /// 0 means "never sleep" (displaySleep disabled in pmset).
+    var currentDisplaySleepSeconds: TimeInterval {
+        withLock { displaySleepSeconds }
     }
 }

@@ -6,6 +6,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let status = StatusPublisher()
     private var stateItem: NSMenuItem!
     private var lastCheckItem: NSMenuItem!
+    private var displaySleepItem: NSMenuItem!
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -30,6 +31,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let lastCheckItem = NSMenuItem(title: lastCheckTitle(), action: nil, keyEquivalent: "")
         menu.addItem(lastCheckItem)
         self.lastCheckItem = lastCheckItem
+
+        let displaySleepItem = NSMenuItem(title: displaySleepTitle(), action: nil, keyEquivalent: "")
+        menu.addItem(displaySleepItem)
+        self.displaySleepItem = displaySleepItem
 
         menu.addItem(.separator())
 
@@ -58,6 +63,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         stateItem.title = stateTitle()
         lastCheckItem.title = lastCheckTitle()
+        displaySleepItem.title = displaySleepTitle()
         statusItem.button?.image = iconImage()
     }
 
@@ -74,6 +80,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         // Update live (the menu may be open during a transition).
         stateItem.title = stateTitle()
         lastCheckItem.title = lastCheckTitle()
+        displaySleepItem.title = displaySleepTitle()
         statusItem.button?.image = iconImage()
     }
 
@@ -98,6 +105,18 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let formatter = RelativeDateTimeFormatter()
         let relative = formatter.localizedString(for: date, relativeTo: Date())
         return "Last check: \(relative) — \(faceText)"
+    }
+
+    /// Shows the system display-sleep timeout read from pmset, so the user can
+    /// see the threshold the app is counting down to. "never" when disabled.
+    private func displaySleepTitle() -> String {
+        let seconds = coordinator.currentDisplaySleepSeconds
+        if seconds <= 0 { return "Display sleep: never" }
+        let minutes = Int((seconds / 60).rounded())
+        if minutes >= 1 {
+            return "Display sleep: \(minutes) min"
+        }
+        return "Display sleep: \(Int(seconds)) s"
     }
 
     /// Menu-bar icon as a monochrome template image (renders white, adapts to
