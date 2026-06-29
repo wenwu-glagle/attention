@@ -144,4 +144,21 @@ final class AppCoordinator {
     private func applyAssertion(for state: AppState) {
         sleepController.setHeld(state.holdsAssertion)
     }
+
+    // MARK: - Display sleep (menu/test hooks)
+
+    /// Test/menu hook: force a check by pretending idle reached the threshold.
+    func displaySleepSecondsForcedCheck() -> TimeInterval {
+        return max(displaySleepSeconds, 1)
+    }
+
+    /// Re-read pmset displaysleep and update the cached value.
+    func refreshDisplaySleep() {
+        PowerManager.displaySleepSeconds { [weak self] seconds in
+            DispatchQueue.main.async {
+                self?.displaySleepSeconds = seconds
+                Logger.attention.info("Display sleep updated to \(seconds, privacy: .public)s")
+            }
+        }
+    }
 }
