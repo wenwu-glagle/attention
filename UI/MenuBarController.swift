@@ -172,7 +172,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleChecking() {
-        coordinator.setCheckingEnabled(status.state != .disabled)
+        // Flip: if currently disabled, enable; otherwise disable.
+        coordinator.setCheckingEnabled(status.state == .disabled)
     }
 
     @objc private func quit() {
