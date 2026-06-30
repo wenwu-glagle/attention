@@ -229,11 +229,75 @@ RSS — well within the spec KPIs.
 
 ---
 
-## 7. Camera check: first-run permission + cold start
+## 7. Presence detection — Apple Vision, and why
+
+### Detector choice
+
+Face detection uses Apple's native **Vision framework**:
+`VNDetectFaceRectanglesRequest` (run via `VNImageRequestHandler` on a single
+`CVPixelBuffer`). This is *face detection* (is a face present?), not *face
+recognition* (whose face?) — the app only needs the former.
+
+Why Vision over alternatives:
+
+| Option | Why not |
+|--------|---------|
+| OpenCV Haar cascade | Extra dependency (~tens of MB), less accurate than Vision, no ANE acceleration |
+| MediaPipe / ONNX model | Large model blob (20–50 MB) + inference runtime + first-inference warmup; overkill |
+| Core Image face detection | Works, but Vision is Apple's recommended modern API — more accurate, faster, ANE-backed |
+| Self-trained small model | High maintenance; Vision already suffices |
+
+Vision is the best fit on macOS: zero added dependency (system framework),
+runs on the Neural Engine (ANE) on Apple Silicon for low-power inference,
+fully on-device (privacy), and high accuracy for the "is a face present"
+task.
+
+### Reliability
+
+For the "is the user in front of the screen" judgment, Vision is reliable
+enough. Honest edge cases:
+
+- **Strong side profile** (>~75° from camera) — may miss. Sitting at a Mac is
+  essentially frontal, so rarely an issue.
+- **Very low light** — detection rate drops; Vision misses in the dark.
+- **Face occupies a small fraction of the frame** (sitting far back) — may miss.
+- **Heavy occlusion** (hand over face, etc.) — partial occlusion usually still
+  detects; heavy occlusion misses.
+- Glasses / beard / makeup — no effect (structure-based, not identity).
+
+False positives are very rare — Vision does not mistake other scene content
+for a face. The app's failure-cost asymmetry makes this acceptable:
+- **Miss (user present, reported no-face)** → screen blanks → user touches
+  input → recovers. Low cost.
+- **False positive (no user, reported face)** → screen stays on needlessly →
+  wasted energy. Medium cost.
+
+Misses are more common than false positives but low-cost (a touch recovers).
+Overall reliability is sufficient for "prevent accidental screen-blank while
+reading".
+
+**Known limitation (accepted):** `VNDetectFaceRectanglesRequest` detects face
+*presence*, not gaze direction. A user turned to talk to someone beside them
+(face still in frame, not looking at the screen) still counts as "present" →
+screen stays on. This was a deliberate design choice ("face visible is
+enough"). Upgrading to `VNDetectFaceLandmarks` + gaze estimation is possible
+later but not needed now.
+
+### Performance
+
+- **Vision inference:** ~10–50 ms on Apple Silicon (ANE), ~50–150 ms on Intel
+  (CPU). Not the bottleneck.
+- **Camera cold start (`AVCaptureSession.startRunning`):** ~300 ms–1 s (open
+  hardware, negotiate format, auto-exposure/white-balance settle). **This is
+  the dominant cost** of a check, not the detection.
+- **Frame grab (once warmed):** 5–30 ms.
+- **Total check window:** ~0.4–1.5 s, cold-start-dominated. The 6 s timeout
+  covers cold start + grab + detect with headroom.
+
+### Camera check internals (verified during implementation)
 
 `PresenceChecker` opens a pulsed `AVCaptureSession` (one frame → Vision
-`VNDetectFaceRectanglesRequest` → tear down). Key details verified during
-implementation:
+`VNDetectFaceRectanglesRequest` → tear down). Key details:
 
 - **Permission prompt does not eat the timeout.** The 6s capture timeout starts
   only in `runCapture`, *after* the TCC `requestAccess` prompt resolves. So the
