@@ -42,12 +42,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        let checkNow = NSMenuItem(title: "Run check now",
+        let checkNow = NSMenuItem(title: NSLocalizedString("menu.runCheckNow", comment: ""),
                                   action: #selector(runCheckNow), keyEquivalent: "r")
         checkNow.target = self
         menu.addItem(checkNow)
 
-        let resleep = NSMenuItem(title: "Re-read display sleep setting",
+        let resleep = NSMenuItem(title: NSLocalizedString("menu.rereadDisplaySleep", comment: ""),
                                  action: #selector(refreshDisplaySleep), keyEquivalent: "")
         resleep.target = self
         menu.addItem(resleep)
@@ -61,7 +61,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        let quit = NSMenuItem(title: "Quit Attention", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: NSLocalizedString("menu.quit", comment: ""),
+                              action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
 
@@ -100,49 +101,53 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private func stateTitle() -> String {
         switch status.state {
-        case .active: return "Active — recent input (assumed present)"
-        case .arming: return "Arming — about to check presence"
-        case .checking: return "Checking presence…"
-        case .holding: return "Holding awake — face detected"
-        case .releasing: return "No face detected — grace period"
-        case .idle: return "Idle — system may sleep"
-        case .inputOnly: return "Camera unavailable — holding on input"
-        case .paused: return "Display never sleeps — app idle"
-        case .disabled: return "Checking off — system sleeps normally"
-        case .screenOff: return "Display off — checks paused"
+        case .active: return NSLocalizedString("state.active", comment: "")
+        case .arming: return NSLocalizedString("state.arming", comment: "")
+        case .checking: return NSLocalizedString("state.checking", comment: "")
+        case .holding: return NSLocalizedString("state.holding", comment: "")
+        case .releasing: return NSLocalizedString("state.releasing", comment: "")
+        case .idle: return NSLocalizedString("state.idle", comment: "")
+        case .inputOnly: return NSLocalizedString("state.inputOnly", comment: "")
+        case .paused: return NSLocalizedString("state.paused", comment: "")
+        case .disabled: return NSLocalizedString("state.disabled", comment: "")
+        case .screenOff: return NSLocalizedString("state.screenOff", comment: "")
         }
     }
 
     /// Toggle item label: shows the action available, not the current state.
     /// When checking is ON, offer to disable; when OFF, offer to enable.
     private func toggleCheckTitle() -> String {
-        status.state == .disabled ? "Enable check" : "Disable check"
+        status.state == .disabled
+            ? NSLocalizedString("menu.enableCheck", comment: "")
+            : NSLocalizedString("menu.disableCheck", comment: "")
     }
 
     private func lastCheckTitle() -> String {
-        guard let date = status.lastCheckDate else { return "Last check: —" }
+        guard let date = status.lastCheckDate else {
+            return NSLocalizedString("lastCheck.none", comment: "")
+        }
         let faceText: String
         switch status.lastCheckOutcome {
-        case .faceDetected: faceText = "face detected ✓"
-        case .noFace: faceText = "no face"
-        case .inconclusive: faceText = "inconclusive (check failed)"
+        case .faceDetected: faceText = NSLocalizedString("lastCheck.faceDetected", comment: "")
+        case .noFace: faceText = NSLocalizedString("lastCheck.noFace", comment: "")
+        case .inconclusive: faceText = NSLocalizedString("lastCheck.inconclusive", comment: "")
         case .none: faceText = "—"
         }
         let formatter = RelativeDateTimeFormatter()
         let relative = formatter.localizedString(for: date, relativeTo: Date())
-        return "Last check: \(relative) — \(faceText)"
+        return String(format: NSLocalizedString("lastCheck.format", comment: ""), relative, faceText)
     }
 
     /// Shows the system display-sleep timeout read from pmset, so the user can
     /// see the threshold the app is counting down to. "never" when disabled.
     private func displaySleepTitle() -> String {
         let seconds = coordinator.currentDisplaySleepSeconds
-        if seconds <= 0 { return "Display sleep: never" }
+        if seconds <= 0 { return NSLocalizedString("displaySleep.never", comment: "") }
         let minutes = Int((seconds / 60).rounded())
         if minutes >= 1 {
-            return "Display sleep: \(minutes) min"
+            return String(format: NSLocalizedString("displaySleep.minutes", comment: ""), minutes)
         }
-        return "Display sleep: \(Int(seconds)) s"
+        return String(format: NSLocalizedString("displaySleep.seconds", comment: ""), Int(seconds))
     }
 
     /// Menu-bar icon as a monochrome template image (renders white, adapts to
@@ -153,8 +158,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private func iconImage() -> NSImage {
         let holding = status.state.holdsAssertion
         let symbolName = holding ? "cup.and.saucer" : "moon"
-        let base = NSImage(systemSymbolName: symbolName,
-                           accessibilityDescription: holding ? "Attention: keeping awake" : "Attention: may sleep")!
+        let acc = holding
+            ? NSLocalizedString("accessibility.awake", comment: "")
+            : NSLocalizedString("accessibility.maySleep", comment: "")
+        let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: acc)!
         let configured = base.withSymbolConfiguration(symbolConfig) ?? base
         configured.isTemplate = true
         return configured

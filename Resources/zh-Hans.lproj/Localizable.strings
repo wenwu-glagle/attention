@@ -1,0 +1,34 @@
+/* Menu items */
+"menu.runCheckNow" = "立即检测";
+"menu.rereadDisplaySleep" = "重新读取熄屏设置";
+"menu.quit" = "退出 Attention";
+"menu.disableCheck" = "关闭检测";
+"menu.enableCheck" = "开启检测";
+
+/* State titles */
+"state.active" = "活跃 — 最近有输入（假定在场）";
+"state.arming" = "准备中 — 即将检测在场";
+"state.checking" = "正在检测…";
+"state.holding" = "保持唤醒 — 检测到人脸";
+"state.releasing" = "未检测到人脸 — 宽限期";
+"state.idle" = "空闲 — 系统可睡眠";
+"state.inputOnly" = "摄像头不可用 — 按输入保持";
+"state.paused" = "永不熄屏 — 应用闲置";
+"state.disabled" = "检测已关闭 — 系统正常睡眠";
+"state.screenOff" = "屏幕已关 — 检测暂停";
+
+/* Last check line */
+"lastCheck.none" = "上次检测：—";
+"lastCheck.format" = "上次检测：%@ — %@";
+"lastCheck.faceDetected" = "检测到人脸 ✓";
+"lastCheck.noFace" = "无人脸";
+"lastCheck.inconclusive" = "不确定（检测失败）";
+
+/* Display sleep line */
+"displaySleep.never" = "熄屏：从不";
+"displaySleep.minutes" = "熄屏：%d 分钟";
+"displaySleep.seconds" = "熄屏：%d 秒";
+
+/* Accessibility */
+"accessibility.awake" = "Attention：保持唤醒";
+"accessibility.maySleep" = "Attention：可睡眠";

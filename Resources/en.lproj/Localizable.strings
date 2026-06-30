@@ -1,0 +1,34 @@
+/* Menu items */
+"menu.runCheckNow" = "Run check now";
+"menu.rereadDisplaySleep" = "Re-read display sleep setting";
+"menu.quit" = "Quit Attention";
+"menu.disableCheck" = "Disable check";
+"menu.enableCheck" = "Enable check";
+
+/* State titles */
+"state.active" = "Active — recent input (assumed present)";
+"state.arming" = "Arming — about to check presence";
+"state.checking" = "Checking presence…";
+"state.holding" = "Holding awake — face detected";
+"state.releasing" = "No face detected — grace period";
+"state.idle" = "Idle — system may sleep";
+"state.inputOnly" = "Camera unavailable — holding on input";
+"state.paused" = "Display never sleeps — app idle";
+"state.disabled" = "Checking off — system sleeps normally";
+"state.screenOff" = "Display off — checks paused";
+
+/* Last check line */
+"lastCheck.none" = "Last check: —";
+"lastCheck.format" = "Last check: %@ — %@";
+"lastCheck.faceDetected" = "face detected ✓";
+"lastCheck.noFace" = "no face";
+"lastCheck.inconclusive" = "inconclusive (check failed)";
+
+/* Display sleep line */
+"displaySleep.never" = "Display sleep: never";
+"displaySleep.minutes" = "Display sleep: %d min";
+"displaySleep.seconds" = "Display sleep: %d s";
+
+/* Accessibility */
+"accessibility.awake" = "Attention: keeping awake";
+"accessibility.maySleep" = "Attention: may sleep";

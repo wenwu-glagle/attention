@@ -18,6 +18,7 @@ targets:
       - path: App
       - path: Sources
       - path: UI
+      - path: Resources
     info:
       path: App/Info.plist
       properties:
@@ -27,12 +28,14 @@ targets:
         LSMinimumSystemVersion: "13.0"
         LSUIElement: true
         NSCameraUsageDescription: "Attention needs camera access to check if you're in front of the screen before it sleeps. Frames are processed in memory and never saved."
+        CFBundleDevelopmentRegion: en
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.attention.app
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES
+        DEVELOPMENT_LANGUAGE: en
   AttentionTests:
     type: bundle.unit-test
     platform: macOS
