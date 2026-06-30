@@ -1,0 +1,115 @@
+# Attention
+
+A macOS menu-bar app that keeps your screen awake **only when you're actually in front of it**.
+
+Unlike Caffeine or Amphetamine (which hold the screen awake unconditionally), Attention detects your presence with the camera and lets the system sleep when nobody is there — saving energy without making you remember to toggle anything.
+
+## How it works
+
+**It does not poll the camera.** Attention watches the system idle time and triggers a single-frame camera face-detection check **only at the edge of display sleep**:
+
+- You're typing / moving the mouse → you're obviously present → the screen stays on, the camera never runs.
+- You've been idle and the display is about to sleep → Attention grabs one frame and runs Vision face detection.
+- Face present → hold the screen awake a bit longer, then re-check.
+- No face → let the system sleep on its normal timer.
+
+This collapses camera usage from "every N seconds" to "rarely, only when about to sleep" — which keeps CPU/energy low and makes the camera-indicator flashing nearly imperceptible.
+
+## Privacy
+
+- A single video frame is grabbed, handed to the Vision framework, and **discarded immediately**. It is **never written to disk, never sent anywhere, never retained** beyond the ~hundreds-of-milliseconds detection window.
+- The app emits only a `Bool` (face / no-face) — no image data ever reaches the UI or logs.
+- `PresenceChecker` (`Sources/PresenceChecker.swift`) is the sole camera touchpoint and is short enough to audit by reading it.
+- Camera access requires the standard macOS TCC prompt; you can revoke it any time in System Settings → Privacy & Security → Camera.
+
+## Requirements
+
+- macOS 13.0 (Ventura) or later
+- A built-in or external camera
+- Xcode 26 (to build from source) — or just download a release `.app`
+
+## Build from source
+
+This project uses [XcodeGen](https://github.com/yonaskolb/XcodeGen) — the `.xcodeproj` is generated, not checked in.
+
+```bash
+brew install xcodegen        # if you don't have it
+xcodegen generate            # generates Attention.xcodeproj from project.yml
+open Attention.xcodeproj     # build & run in Xcode
+```
+
+Or from the command line:
+
+```bash
+xcodegen generate
+xcodebuild build -scheme Attention -destination 'platform=macOS' -derivedDataPath build/DerivedData
+open build/DerivedData/Build/Products/Debug/Attention.app
+```
+
+## Run the tests
+
+```bash
+xcodebuild test -scheme Attention -destination 'platform=macOS' -derivedDataPath build/DerivedData
+```
+
+## Menu
+
+- **Status line** — current state (Active / Holding awake — face detected / Idle / …)
+- **Last check** — when the last presence check ran and its result (face / no-face / inconclusive)
+- **Display sleep** — the system `displaysleep` timeout read from `pmset`
+- **Run check now** (`⌘R`) — force a single presence check (the dev/test harness)
+- **Re-read display sleep setting** — refresh the cached `displaysleep` value
+- **Disable check** / **Enable check** (`⌘C`) — temporarily turn presence checking off (the system then sleeps normally; the lid-close / display-sleep behavior is unaffected)
+- **Quit** (`⌘Q`)
+
+The menu-bar icon is a coffee cup (keeping awake) or a moon (may sleep) — monochrome SF Symbol template images.
+
+## Behavior notes
+
+- **Lid close / clamshell** — sleeps normally. The app holds an idle-class power assertion (`PreventUserIdleDisplaySleep`) which does not block clamshell sleep.
+- **Display asleep (no lid)** — checks pause: no polling, no camera. The camera is pointless in the dark. Resumes when the display wakes.
+- **Manual disable** — releases the assertion; the system sleeps on its normal timers.
+- **Camera unavailable** (denied / no hardware) — falls back to "input-only": holds the screen awake while you're actively inputting, releases on real idle.
+
+See [`docs/design-notes.md`](docs/design-notes.md) for the full design decisions, root-cause fixes, and verified runtime behavior.
+
+## Configuration
+
+Timing constants live in `Sources/Models.swift` (`Timing`):
+
+| Constant | Default | Meaning |
+|----------|---------|---------|
+| `idlePollInterval` | 5s | Short poll interval near the sleep edge |
+| `longPollInterval` | 30s | Long poll interval when idle is far from the edge |
+| `sleepLeadTime` | 20s | How far before the display-sleep threshold to arm |
+| `reassessInterval` | 120s | How long to hold awake after a face, then re-check |
+| `noFaceGrace` | 0s | Grace before releasing on no-face (0 = release immediately) |
+
+## Project layout
+
+```
+App/        — @main NSApplicationDelegate, LSUIElement app, Info.plist (via project.yml)
+Sources/    — State machine, coordinator, idle/camera/power modules (all behind protocols)
+UI/         — Menu-bar controller + status publisher (AppKit)
+Tests/      — XCTest unit tests (state machine, idle, sleep, power, coordinator)
+docs/       — design spec, design notes, verification checklist
+project.yml — XcodeGen spec (source of truth for the .xcodeproj)
+```
+
+## Status
+
+Early / demand-validation. Not signed or notarized — see [Install from a release](#install-from-a-release) below. Not on the App Store.
+
+## Install from a release
+
+Download the latest `.dmg` from [Releases](../../releases), drag `Attention.app` to `/Applications`.
+
+> **First launch (unsigned build):** because the release is not notarized, macOS Gatekeeper will warn "cannot be opened because the developer cannot be verified." To open it:
+> - In Finder, right-click `Attention.app` → **Open** → in the dialog, click **Open**.
+> - Or in Terminal: `xattr -d com.apple.quarantine /Applications/Attention.app`
+>
+> This is a one-time step; subsequent opens work normally. (Notarized builds will remove this friction in the future.)
+
+## License
+
+[MIT](LICENSE)

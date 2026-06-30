@@ -7,3 +7,6 @@ xcuserdata/
 
 # macOS
 .DS_Store
+
+# Local dev scratch (superpowers SDD working files)
+.superpowers/
