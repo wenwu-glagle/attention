@@ -28,6 +28,14 @@ final class AppCoordinator {
     /// UI can record "Last check" even when a check fails and never reaches
     /// .holding/.releasing.
     var checkCompleted: ((CheckOutcome) -> Void)?
+    /// Fired once per "sleep intercepted": a face detected at the sleep edge
+    /// (.checking → .holding triggered by .sleepReached). Re-assessments
+    /// triggered by .reassessElapsed do NOT fire this, so a long presence at
+    /// the edge counts as one interception, not many.
+    var intercepted: (() -> Void)?
+    /// The event that drove the current/pending .checking, so we can tell
+    /// sleep-edge checks apart from reassess re-checks. Set under the lock.
+    private var lastCheckTrigger: AppEvent?
 
     private var pollTimer: DispatchSourceTimer?
     private var reassessTimer: DispatchSourceTimer?
@@ -131,6 +139,17 @@ final class AppCoordinator {
     private func apply(_ event: AppEvent) {
         withLock {
             let next = StateMachine.transition(from: state, on: event)
+            // Remember what triggered the current .checking so we can attribute
+            // a .holding transition to a sleep-edge check (counts as an
+            // interception) vs a reassess re-check (does not).
+            if next == .checking && state != .checking {
+                lastCheckTrigger = event
+            }
+            // An interception is a face found at the sleep edge: .checking →
+            // .holding where the check was triggered by .sleepReached.
+            if next == .holding && state == .checking && lastCheckTrigger == .sleepReached {
+                intercepted?()
+            }
             guard next != state else { return }
             Logger.attention.debug("\(String(describing: self.state), privacy: .public) --\(String(describing: event), privacy: .public)--> \(String(describing: next), privacy: .public)")
             state = next

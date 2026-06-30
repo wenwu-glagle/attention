@@ -3,14 +3,17 @@ import AppKit
 final class MenuBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let coordinator: AppCoordinator
+    private let counter: InterceptionCounter
     private let status = StatusPublisher()
     private var stateItem: NSMenuItem!
     private var lastCheckItem: NSMenuItem!
     private var displaySleepItem: NSMenuItem!
+    private var interceptionItem: NSMenuItem!
     private var toggleItem: NSMenuItem!
 
-    init(coordinator: AppCoordinator) {
+    init(coordinator: AppCoordinator, counter: InterceptionCounter) {
         self.coordinator = coordinator
+        self.counter = counter
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
         statusItem.button?.image = iconImage()
@@ -21,6 +24,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         coordinator.checkCompleted = { [weak self] outcome in
             DispatchQueue.main.async { self?.handleCheckCompleted(outcome) }
         }
+        // A sleep-edge face detection counts as one interception. The callback
+        // arrives from the coordinator's lock queue; increment() is internally
+        // locked, so no main hop is needed. The menu title refreshes the next
+        // time the menu opens (menuNeedsChange) — no live push required.
+        coordinator.intercepted = { [weak self] in self?.counter.increment() }
         buildMenu()
     }
 
@@ -39,6 +47,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let displaySleepItem = NSMenuItem(title: displaySleepTitle(), action: nil, keyEquivalent: "")
         menu.addItem(displaySleepItem)
         self.displaySleepItem = displaySleepItem
+
+        let interceptionItem = NSMenuItem(title: interceptionTitle(), action: nil, keyEquivalent: "")
+        menu.addItem(interceptionItem)
+        self.interceptionItem = interceptionItem
 
         menu.addItem(.separator())
 
@@ -76,6 +88,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         stateItem.title = stateTitle()
         lastCheckItem.title = lastCheckTitle()
         displaySleepItem.title = displaySleepTitle()
+        interceptionItem.title = interceptionTitle()
         toggleItem.title = toggleCheckTitle()
         statusItem.button?.image = iconImage()
     }
@@ -88,6 +101,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         stateItem.title = stateTitle()
         lastCheckItem.title = lastCheckTitle()
         displaySleepItem.title = displaySleepTitle()
+        interceptionItem.title = interceptionTitle()
         toggleItem.title = toggleCheckTitle()
         statusItem.button?.image = iconImage()
     }
@@ -148,6 +162,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             return String(format: NSLocalizedString("displaySleep.minutes", comment: ""), minutes)
         }
         return String(format: NSLocalizedString("displaySleep.seconds", comment: ""), Int(seconds))
+    }
+
+    /// Today's interception count. Reads the counter (which lazily resets at
+    /// local midnight), so this line both displays and rolls over the count.
+    private func interceptionTitle() -> String {
+        String(format: NSLocalizedString("interception.format", comment: ""), counter.todayCount)
     }
 
     /// Menu-bar icon as a monochrome template image (renders white, adapts to

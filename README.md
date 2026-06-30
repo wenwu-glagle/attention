@@ -57,6 +57,7 @@ xcodebuild test -scheme Attention -destination 'platform=macOS' -derivedDataPath
 - **Status line** — current state (Active / Holding awake — face detected / Idle / …)
 - **Last check** — when the last presence check ran and its result (face / no-face / inconclusive)
 - **Display sleep** — the system `displaysleep` timeout read from `pmset`
+- **Sleeps intercepted today** — how many times Attention held the screen awake after detecting a face at the sleep edge today (resets at local midnight)
 - **Run check now** (`⌘R`) — force a single presence check (the dev/test harness)
 - **Re-read display sleep setting** — refresh the cached `displaysleep` value
 - **Disable check** / **Enable check** (`⌘C`) — temporarily turn presence checking off (the system then sleeps normally; the lid-close / display-sleep behavior is unaffected)

@@ -32,7 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.start()
         self.coordinator = coordinator
 
-        menuController = MenuBarController(coordinator: coordinator)
+        let counter = InterceptionCounter(
+            storage: DefaultsCounterStorage(),
+            now: { Date() }
+        )
+        menuController = MenuBarController(coordinator: coordinator, counter: counter)
 
         // Stop polling/checking while the display is asleep (lid close or
         // display-sleep fired): the camera is covered/pointless in the dark.

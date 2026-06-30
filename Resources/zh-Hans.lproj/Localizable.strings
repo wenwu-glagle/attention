@@ -29,6 +29,9 @@
 "displaySleep.minutes" = "熄屏：%d 分钟";
 "displaySleep.seconds" = "熄屏：%d 秒";
 
+/* Interception count line */
+"interception.format" = "今日拦截熄屏：%d 次";
+
 /* Accessibility */
 "accessibility.awake" = "Attention：保持唤醒";
 "accessibility.maySleep" = "Attention：可睡眠";

@@ -29,6 +29,9 @@
 "displaySleep.minutes" = "Display sleep: %d min";
 "displaySleep.seconds" = "Display sleep: %d s";
 
+/* Interception count line */
+"interception.format" = "Sleeps intercepted today: %d";
+
 /* Accessibility */
 "accessibility.awake" = "Attention: keeping awake";
 "accessibility.maySleep" = "Attention: may sleep";

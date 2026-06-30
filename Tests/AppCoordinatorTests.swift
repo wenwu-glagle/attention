@@ -102,6 +102,58 @@ final class AppCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.state, .holding)
     }
 
+    func test_sleepReached_faceDetected_firesIntercepted() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        var interceptions = 0
+        coordinator.intercepted = { interceptions += 1 }
+        presence.nextResult = .success(true)
+
+        coordinator.process(idleSeconds: 0)        // active
+        coordinator.process(idleSeconds: 300)      // sleepReached -> checking -> face -> holding
+
+        XCTAssertEqual(interceptions, 1)
+    }
+
+    func test_reassess_faceDetected_doesNotFireIntercepted() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        var interceptions = 0
+        coordinator.intercepted = { interceptions += 1 }
+        presence.nextResult = .success(true)
+
+        coordinator.process(idleSeconds: 0)        // active
+        coordinator.process(idleSeconds: 300)      // -> holding (1 interception)
+        coordinator.fireReassessTimer()            // reassessElapsed -> checking -> face -> holding
+
+        XCTAssertEqual(interceptions, 1)           // reassess does not count again
+    }
+
+    func test_twoSleepEdges_fireInterceptedTwice() {
+        let (coordinator, clock, _, presence) = makeCoordinator()
+        var interceptions = 0
+        coordinator.intercepted = { interceptions += 1 }
+        presence.nextResult = .success(true)
+
+        coordinator.process(idleSeconds: 0)        // active
+        coordinator.process(idleSeconds: 300)      // sleep edge 1 -> holding
+        coordinator.process(idleSeconds: 0)        // inputResumed -> active
+        coordinator.process(idleSeconds: 300)      // sleep edge 2 -> holding
+
+        XCTAssertEqual(interceptions, 2)
+        _ = clock
+    }
+
+    func test_sleepReached_noFace_doesNotFireIntercepted() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        var interceptions = 0
+        coordinator.intercepted = { interceptions += 1 }
+        presence.nextResult = .success(false)      // no face -> releasing -> idle
+
+        coordinator.process(idleSeconds: 0)        // active
+        coordinator.process(idleSeconds: 300)      // sleepReached -> checking -> no face
+
+        XCTAssertEqual(interceptions, 0)
+    }
+
     func test_failedCheck_reportsInconclusive() {
         // A transient failure (timeout/capture) should still report a completed
         // check as .inconclusive, so the UI's "Last check" updates — previously
