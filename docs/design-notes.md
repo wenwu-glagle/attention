@@ -79,6 +79,31 @@ macOS clamshell rules (system behavior, app-independent):
 - **AC + external display** → lid close does not sleep (uses external display).
 - **AC, no external display** → lid close usually sleeps.
 
+### 3b. While the display is asleep, checks are paused
+
+Regardless of how the display went to sleep (lid close, or the `displaysleep`
+timer firing), Attention **stops polling and stops opening the camera** while
+the screen is off. Rationale: the camera is covered on lid close, and in any
+case there is nothing to keep awake once the screen is already off — running
+face detection in the dark is pointless and a privacy/power waste. (This also
+fixes the real-world case where `displaysleep` fires but `sleep` is blocked by
+other assertions, so the system stays awake with a blank screen: previously
+the poll kept running and could re-trigger camera checks against a black
+display.)
+
+Implementation: a `.screenOff` state + `screenSlept`/`screenWoke` events.
+`AppDelegate` subscribes to `NSWorkspace.screensDidSleepNotification` /
+`screensDidWakeNotification` and calls `coordinator.setScreenAwake(Bool)`. On
+`screenSlept` (from any state except `.disabled`) → `.screenOff`: stop the poll,
+release the assertion. On `screenWoke` → `.active`: resume polling. A
+user-initiated `.disabled` is *not* overridden by `screenSlept` (the user's
+choice wins).
+
+This is distinct from §3 (clamshell *system* sleep): clamshell sleep freezes
+the `DispatchSource` timer anyway, so no checks run during full system sleep.
+The `.screenOff` handling matters for the *display-sleep-but-system-awake*
+window and for the lid-close transition before full sleep.
+
 ### 3a. What else prevents sleep on this Mac (and Claude Code's caffeinate)
 
 When diagnosing "why won't my Mac sleep", `pmset -g` and `pmset -g assertions`
