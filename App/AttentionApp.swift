@@ -33,10 +33,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.coordinator = coordinator
 
         menuController = MenuBarController(coordinator: coordinator)
+
+        // Stop polling/checking while the display is asleep (lid close or
+        // display-sleep fired): the camera is covered/pointless in the dark.
+        // Resume when the display wakes.
+        let workspace = NSWorkspace.shared
+        workspace.notificationCenter.addObserver(
+            self, selector: #selector(screenDidSleep),
+            name: NSWorkspace.screensDidSleepNotification, object: nil)
+        workspace.notificationCenter.addObserver(
+            self, selector: #selector(screenDidWake),
+            name: NSWorkspace.screensDidWakeNotification, object: nil)
+
         Logger.attention.info("Attention launched")
     }
 
+    @objc private func screenDidSleep() {
+        Logger.attention.info("Display slept — pausing checks")
+        coordinator.setScreenAwake(false)
+    }
+
+    @objc private func screenDidWake() {
+        Logger.attention.info("Display woke — resuming")
+        coordinator.setScreenAwake(true)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         coordinator?.stop()
     }
 }

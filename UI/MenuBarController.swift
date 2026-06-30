@@ -109,6 +109,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         case .inputOnly: return "Camera unavailable — holding on input"
         case .paused: return "Display never sleeps — app idle"
         case .disabled: return "Checking off — system sleeps normally"
+        case .screenOff: return "Display off — checks paused"
         }
     }
 

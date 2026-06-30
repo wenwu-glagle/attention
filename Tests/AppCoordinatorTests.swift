@@ -160,4 +160,40 @@ final class AppCoordinatorTests: XCTestCase {
         coordinator.process(idleSeconds: 300)      // sleepReached -> checking -> runCheck
         XCTAssertEqual(presence.checkCount, 1)
     }
+
+    func test_screenSleep_stopsChecks_andReleasesAssertion() {
+        let (coordinator, _, asserter, presence) = makeCoordinator()
+        coordinator.process(idleSeconds: 0)        // active (held)
+        XCTAssertTrue(asserter.held)
+
+        coordinator.setScreenAwake(false)          // display slept -> screenOff
+
+        XCTAssertEqual(coordinator.state, .screenOff)
+        XCTAssertFalse(asserter.held)              // assertion released
+
+        // While the screen is off, an idle edge must NOT trigger a check.
+        let checksBefore = presence.checkCount
+        coordinator.process(idleSeconds: 300)
+        XCTAssertEqual(presence.checkCount, checksBefore)
+    }
+
+    func test_screenWake_resumesChecks() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        coordinator.setScreenAwake(false)          // screenOff
+        XCTAssertEqual(coordinator.state, .screenOff)
+
+        coordinator.setScreenAwake(true)           // -> active
+        XCTAssertEqual(coordinator.state, .active)
+
+        // Poll resumed: an idle edge now triggers a check again.
+        coordinator.process(idleSeconds: 300)
+        XCTAssertEqual(presence.checkCount, 1)
+    }
+
+    func test_screenSleep_doesNotOverrideDisabled() {
+        let (coordinator, _, _, _) = makeCoordinator()
+        coordinator.setCheckingEnabled(false)      // disabled
+        coordinator.setScreenAwake(false)          // screen sleeps while disabled
+        XCTAssertEqual(coordinator.state, .disabled) // still disabled, not screenOff
+    }
 }

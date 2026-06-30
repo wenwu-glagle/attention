@@ -66,6 +66,15 @@ enum StateMachine {
         case (_, .checkDisabled):
             return .disabled
 
+        // Display slept (lid close / display-sleep fired). Stop checking and
+        // release the assertion — the screen is already off, so polling or
+        // opening the camera is pointless (the camera is covered on lid close
+        // anyway). Don't override a user-initiated .disabled.
+        case (_, .screenSlept) where state != .disabled:
+            return .screenOff
+        case (.screenOff, .screenWoke):
+            return .active
+
         // No defined transition: stay put (defensive).
         default:
             return state

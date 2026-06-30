@@ -155,8 +155,12 @@ final class AppCoordinator {
             // Manual off: stop polling so no idle edge / camera check runs,
             // and let the system sleep on its normal timer.
             stopPolling()
-        case (.active, .checkEnabled):
-            // Re-enabled: resume the idle poll.
+        case (.screenOff, _):
+            // Display is off (lid close / display sleep): stop polling and
+            // don't open the camera — it's covered/pointless in the dark.
+            stopPolling()
+        case (.active, .checkEnabled), (.active, .screenWoke):
+            // Re-enabled, or display just woke: resume the idle poll.
             startPolling()
         default:
             break
@@ -168,6 +172,13 @@ final class AppCoordinator {
     /// "Enable check". When back on, it returns to .active and resumes polling.
     func setCheckingEnabled(_ enabled: Bool) {
         apply(enabled ? .checkEnabled : .checkDisabled)
+    }
+
+    /// Called by the AppDelegate on NSWorkspace screen-sleep/wake notifications.
+    /// When the display sleeps (lid close / display-sleep fired), stop polling
+    /// and release the assertion; when it wakes, resume from .active.
+    func setScreenAwake(_ awake: Bool) {
+        apply(awake ? .screenWoke : .screenSlept)
     }
 
     // MARK: - Check
