@@ -372,3 +372,38 @@ serialized through a single `NSRecursiveLock`.
   window entirely and rely on the `(.active, .sleepReached) → .checking` skip-path.
   Functionally safe (assertion still held at `.arming` if caught, or check runs
   immediately via skip-path), but worth noting for very short sleep timeouts.
+
+### Evaluated and deferred — "wake on presence" (auto-wake the screen)
+
+**Scenario:** lid open, system awake, but display has slept (idle display
+sleep) → detect the user returning via camera and auto-wake the screen,
+without the user touching the keyboard/trackpad.
+
+**Decision: NOT implemented (and not recommended for the default mode).**
+
+Reasons:
+1. **Conflicts with the core design.** The app's philosophy is "do not poll
+   the camera — check only at the sleep edge." This feature requires polling
+   the camera *while the screen is off*, which inverts that. It also directly
+   conflicts with the `.screenOff` behavior (§3b) we just added precisely to
+   *stop* polling/checking when the display is asleep.
+2. **Privacy / intrusion.** The green camera dot blinking every few seconds
+   while the screen is dark — i.e. while the user believes the machine is at
+   rest — is the most surveillance-feeling behavior possible, and more
+   conspicuous than when the screen is on. This directly contradicts the
+   low-intrusion goal the user emphasized throughout.
+3. **Energy.** Repeated camera cold-starts while the screen is off is more
+   costly than the current "occasional check while on" — contradicts the
+   energy KPI.
+4. **Marginal value.** With the lid open, a returning user almost always
+   touches the keyboard/trackpad, which wakes the screen via the system
+   (→ `screensDidWake` → `.active` resume). The app does not need to preempt
+   this. "Screen lights up as you walk up" is nice-to-have, not a need.
+
+**If ever needed:** implement as an explicit opt-in toggle ("Wake on
+presence"), *not* default behavior. Semantics: in `.screenOff`, poll the
+camera on a long interval (30–60s); on face detection, hold
+`PreventUserIdleDisplaySleep` (or a `caffeinate -u`-style user-activity
+assertion) to wake the display; surface the privacy/energy tradeoff clearly
+in the menu. Keep it isolated from the default flow — do not mix it into the
+normal `.screenOff` handling.
