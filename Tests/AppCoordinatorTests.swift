@@ -248,4 +248,62 @@ final class AppCoordinatorTests: XCTestCase {
         coordinator.setScreenAwake(false)          // screen sleeps while disabled
         XCTAssertEqual(coordinator.state, .disabled) // still disabled, not screenOff
     }
+
+    // MARK: - Run check now (forceCheck)
+
+    // The bug: a first check that found a face leaves the coordinator in
+    // .holding. Clicking "Run check now" a second time then did nothing.
+    func test_runCheckNow_fromHolding_runsAnotherCheck() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        presence.nextResult = .success(true)
+        coordinator.process(idleSeconds: 0)        // active
+        coordinator.process(idleSeconds: 300)      // -> checking -> face -> holding (checkCount 1)
+        XCTAssertEqual(coordinator.state, .holding)
+
+        coordinator.forceCheck()                   // "Run check now" from .holding
+
+        XCTAssertEqual(presence.checkCount, 2)     // a second check actually ran
+    }
+
+    // A forced check is NOT a sleep-edge check, so it must not count as an
+    // interception even when it finds a face from .holding.
+    func test_runCheckNow_doesNotFireIntercepted() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        var interceptions = 0
+        coordinator.intercepted = { interceptions += 1 }
+        presence.nextResult = .success(true)
+
+        coordinator.process(idleSeconds: 0)
+        coordinator.process(idleSeconds: 300)      // sleep edge -> holding (1 interception)
+        coordinator.forceCheck()                   // forced re-check from holding -> face -> holding
+
+        XCTAssertEqual(interceptions, 1)           // forced check does not count again
+    }
+
+    // "Run check now" must be inert while checking is disabled.
+    func test_runCheckNow_whileDisabled_doesNothing() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        coordinator.setCheckingEnabled(false)
+        let before = presence.checkCount
+
+        coordinator.forceCheck()
+
+        XCTAssertEqual(presence.checkCount, before)
+        XCTAssertEqual(coordinator.state, .disabled)
+    }
+
+    // And inert when the camera is unavailable (inputOnly).
+    func test_runCheckNow_whileCameraUnavailable_doesNothing() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        presence.nextResult = .failure(PresenceChecker.Error.authorizationDenied)
+        coordinator.process(idleSeconds: 0)
+        coordinator.process(idleSeconds: 300)      // -> checking -> denied -> inputOnly
+        XCTAssertEqual(coordinator.state, .inputOnly)
+        let before = presence.checkCount
+
+        coordinator.forceCheck()
+
+        XCTAssertEqual(presence.checkCount, before)
+        XCTAssertEqual(coordinator.state, .inputOnly)
+    }
 }

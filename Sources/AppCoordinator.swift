@@ -282,11 +282,6 @@ final class AppCoordinator {
 
     // MARK: - Display sleep (menu/test hooks)
 
-    /// Test/menu hook: force a check by pretending idle reached the threshold.
-    func displaySleepSecondsForcedCheck() -> TimeInterval {
-        return withLock { max(displaySleepSeconds, 1) }
-    }
-
     /// Re-read pmset displaysleep and update the cached value.
     func refreshDisplaySleep() {
         PowerManager.displaySleepSeconds { [weak self] seconds in
@@ -297,6 +292,15 @@ final class AppCoordinator {
                 self.stateChanged?(self.withLock { self.state })
             }
         }
+    }
+
+    /// Menu/test hook: "Run check now" (⌘R). Forces a presence check from any
+    /// state where the camera can run (.active/.arming/.holding/.releasing/.idle).
+    /// No-op where checking is pointless or harmful (camera unavailable,
+    /// disabled, display off, never-sleep, or already .checking). The state
+    /// machine decides; this just feeds the event.
+    func forceCheck() {
+        apply(.forceCheck)
     }
 
     /// Current cached display-sleep timeout in seconds, locked for cross-thread reads.

@@ -33,6 +33,7 @@ enum AppEvent: Equatable {
     case checkFailed        // camera error / timeout; inconclusive
     case reassessElapsed    // reassessInterval fired (re-check after a held face)
     case graceElapsed       // noFaceGrace fired (release assertion)
+    case forceCheck         // user clicked "Run check now": force .checking from any pollable state
     case cameraUnavailable
     case cameraBecameAvailable
     case displaySleepDisabled   // displaysleep=0 detected

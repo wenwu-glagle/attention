@@ -52,6 +52,14 @@ enum StateMachine {
         case (.holding, .reassessElapsed):
             return .checking
 
+        // "Run check now" (⌘R): force a check from any state where the camera
+        // can run. No-op arms below cover the pointless/harmful cases (already
+        // checking, camera off, disabled, display off, never-sleep).
+        case (.active, .forceCheck), (.arming, .forceCheck),
+             (.holding, .forceCheck), (.releasing, .forceCheck),
+             (.idle, .forceCheck):
+            return .checking
+
         // Releasing: grace period, or a face arrives mid-grace.
         case (.releasing, .graceElapsed):
             return .idle

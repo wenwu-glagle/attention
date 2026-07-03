@@ -101,4 +101,52 @@ final class StateMachineTests: XCTestCase {
     func test_paused_cameraUnavailable_staysPaused() {
         XCTAssertEqual(.paused, StateMachine.transition(from: .paused, on: .cameraUnavailable))
     }
+
+    // MARK: - forceCheck ("Run check now")
+
+    // A forced check drives the coordinator to .checking from every state where
+    // polling/camera is active. .holding was the bug: a first check that found
+    // a face left the app in .holding, and "Run check now" was a no-op there.
+    func test_holding_forceCheck_rechecks() {
+        XCTAssertEqual(.checking, StateMachine.transition(from: .holding, on: .forceCheck))
+    }
+
+    func test_active_forceCheck_checks() {
+        XCTAssertEqual(.checking, StateMachine.transition(from: .active, on: .forceCheck))
+    }
+
+    func test_arming_forceCheck_checks() {
+        XCTAssertEqual(.checking, StateMachine.transition(from: .arming, on: .forceCheck))
+    }
+
+    func test_releasing_forceCheck_checks() {
+        XCTAssertEqual(.checking, StateMachine.transition(from: .releasing, on: .forceCheck))
+    }
+
+    func test_idle_forceCheck_checks() {
+        XCTAssertEqual(.checking, StateMachine.transition(from: .idle, on: .forceCheck))
+    }
+
+    // A forced check is a no-op where opening the camera is pointless or
+    // harmful: already checking (a check is in flight), camera unavailable,
+    // manually disabled, display off, or never-sleep paused.
+    func test_checking_forceCheck_staysChecking() {
+        XCTAssertEqual(.checking, StateMachine.transition(from: .checking, on: .forceCheck))
+    }
+
+    func test_inputOnly_forceCheck_staysInputOnly() {
+        XCTAssertEqual(.inputOnly, StateMachine.transition(from: .inputOnly, on: .forceCheck))
+    }
+
+    func test_disabled_forceCheck_staysDisabled() {
+        XCTAssertEqual(.disabled, StateMachine.transition(from: .disabled, on: .forceCheck))
+    }
+
+    func test_screenOff_forceCheck_staysScreenOff() {
+        XCTAssertEqual(.screenOff, StateMachine.transition(from: .screenOff, on: .forceCheck))
+    }
+
+    func test_paused_forceCheck_staysPaused() {
+        XCTAssertEqual(.paused, StateMachine.transition(from: .paused, on: .forceCheck))
+    }
 }

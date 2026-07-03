@@ -192,15 +192,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     // MARK: - Actions
 
     @objc private func runCheckNow() {
-        // Only meaningful from active/arming (drives .checking via sleepReached).
-        // From other states a forced check is a no-op to avoid harmful side
-        // effects (e.g. .inputOnly -> .idle would release the assertion).
-        switch status.state {
-        case .active, .arming:
-            coordinator.process(idleSeconds: coordinator.displaySleepSecondsForcedCheck())
-        default:
-            break
-        }
+        // Forces a check from any pollable state (.active/.arming/.holding/
+        // .releasing/.idle); a no-op where the camera can't run (.inputOnly/
+        // .disabled/.screenOff/.paused) or a check is already in flight
+        // (.checking). The state machine owns the gating — see StateMachine's
+        // .forceCheck arms. Previously this only fired from .active/.arming,
+        // so a second click after a face was found (.holding) was a silent
+        // no-op.
+        coordinator.forceCheck()
     }
 
     @objc private func refreshDisplaySleep() {
