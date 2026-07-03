@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import Vision
+import os
 
 /// One-shot presence detection. Abstracted so the coordinator is testable.
 protocol PresenceDetecting {
@@ -134,6 +135,7 @@ final class PresenceChecker: PresenceDetecting {
                 let hasFace = !(faceRequest.results?.isEmpty ?? true)
                 let hasBody = !(bodyRequest.results?.isEmpty ?? true)
                 // pixelBuffer drops out of scope here -> discarded.
+                Logger.attention.info("presence: face=\(hasFace, privacy: .public) body=\(hasBody, privacy: .public)")
                 finish(.success(hasFace || hasBody))
             } catch {
                 finish(.failure(PresenceChecker.Error.captureFailed))
