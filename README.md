@@ -71,7 +71,7 @@ The menu-bar icon is a coffee cup (keeping awake) or a moon (may sleep) — mono
 - **Display asleep (no lid)** — checks pause: no polling, no camera. The camera is pointless in the dark. Resumes when the display wakes.
 - **Manual disable** — releases the assertion; the system sleeps on its normal timers.
 - **Camera unavailable** (denied / no hardware) — falls back to "input-only": holds the screen awake while you're actively inputting, releases on real idle.
-- **Reading a phone / book** — counts as present. Detection is face **or** body rectangle, so a side profile or looking-down posture (face not visible to the camera) still holds the screen awake via the body fallback.
+- **Reading a phone / book — partial.** Detection is face **or** body rectangle. A side profile or head turned to talk still fires the body fallback, so the screen stays on. But head-down reading at the built-in camera puts only head-and-shoulders in frame — the torso is out of frame, so body detection misses too, and the screen may still sleep. (An external or angled camera would fix this.)
 
 See [`docs/design-notes.md`](docs/design-notes.md) for the full design decisions, root-cause fixes, and verified runtime behavior.
 

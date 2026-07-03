@@ -243,8 +243,11 @@ same `VNImageRequestHandler.perform` call, and the two results are OR-ed
 (`hasFace || hasBody`). Rationale: `VNDetectFaceRectanglesRequest` is biased
 toward frontal faces — a side profile or a looking-down posture (reading a
 phone/book) frequently misses, so a present user was judged absent and the
-screen slept. A seated user's torso faces the screen even when the face is
-turned, so the body rectangle fires as a fallback. Rejected alternatives:
+screen slept. When the torso is in frame (side profile, head turned to
+talk), the body rectangle fires as a fallback. Caveat: on a MacBook's
+built-in camera, a head-down reading posture puts only head-and-shoulders
+in frame, so the body rectangle misses too — the fallback helps for
+turned postures, not for looking-down. Rejected alternatives:
 `VNDetectHumanBodyPoseRequest` (more robust to posture but overkill for "is
 someone in the chair", and heavier); body rectangle alone (false-positive risk
 on posters/mannequins — keeping face as primary keeps frontal detection sharp).
@@ -268,10 +271,15 @@ task.
 For the "is the user in front of the screen" judgment, Vision is reliable
 enough. Honest edge cases:
 
-- **Strong side profile / looking down** — face-rectangle detection may miss,
-  but the body-rectangle fallback (added 2026-07-02) covers a seated user
-  whose torso faces the screen. Only when the body is also out of frame
-  (e.g. leaning far back, mostly out of camera) does detection fail.
+- **Strong side profile / looking down** — face-rectangle detection may miss.
+  The body-rectangle fallback (added 2026-07-02) fires when the torso is in
+  frame, which covers a side profile or a head turned to talk. It does **not**
+  cover looking down at a phone/book on a MacBook: the built-in camera's view
+  is then head and shoulders only, the torso is out of frame, and body
+  detection misses too. So a head-down reading posture at the built-in camera
+  can still read as absent. (An external/angled camera with a wider framing
+  would help; that is the separate network-camera proposal.) Only when both
+  face and body are out of frame does detection truly fail.
 - **Very low light** — detection rate drops; Vision misses in the dark.
 - **Face occupies a small fraction of the frame** (sitting far back) — may miss.
 - **Heavy occlusion** (hand over face, etc.) — partial occlusion usually still
