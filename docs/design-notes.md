@@ -238,6 +238,17 @@ Face detection uses Apple's native **Vision framework**:
 `CVPixelBuffer`). This is *face detection* (is a face present?), not *face
 recognition* (whose face?) — the app only needs the former.
 
+As of 2026-07-02, detection also runs `VNDetectHumanRectanglesRequest` in the
+same `VNImageRequestHandler.perform` call, and the two results are OR-ed
+(`hasFace || hasBody`). Rationale: `VNDetectFaceRectanglesRequest` is biased
+toward frontal faces — a side profile or a looking-down posture (reading a
+phone/book) frequently misses, so a present user was judged absent and the
+screen slept. A seated user's torso faces the screen even when the face is
+turned, so the body rectangle fires as a fallback. Rejected alternatives:
+`VNDetectHumanBodyPoseRequest` (more robust to posture but overkill for "is
+someone in the chair", and heavier); body rectangle alone (false-positive risk
+on posters/mannequins — keeping face as primary keeps frontal detection sharp).
+
 Why Vision over alternatives:
 
 | Option | Why not |
@@ -257,8 +268,10 @@ task.
 For the "is the user in front of the screen" judgment, Vision is reliable
 enough. Honest edge cases:
 
-- **Strong side profile** (>~75° from camera) — may miss. Sitting at a Mac is
-  essentially frontal, so rarely an issue.
+- **Strong side profile / looking down** — face-rectangle detection may miss,
+  but the body-rectangle fallback (added 2026-07-02) covers a seated user
+  whose torso faces the screen. Only when the body is also out of frame
+  (e.g. leaning far back, mostly out of camera) does detection fail.
 - **Very low light** — detection rate drops; Vision misses in the dark.
 - **Face occupies a small fraction of the frame** (sitting far back) — may miss.
 - **Heavy occlusion** (hand over face, etc.) — partial occlusion usually still

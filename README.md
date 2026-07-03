@@ -9,16 +9,16 @@ Unlike Caffeine or Amphetamine (which hold the screen awake unconditionally), At
 **It does not poll the camera.** Attention watches the system idle time and triggers a single-frame camera face-detection check **only at the edge of display sleep**:
 
 - You're typing / moving the mouse → you're obviously present → the screen stays on, the camera never runs.
-- You've been idle and the display is about to sleep → Attention grabs one frame and runs Vision face detection.
-- Face present → hold the screen awake a bit longer, then re-check.
-- No face → let the system sleep on its normal timer.
+- You've been idle and the display is about to sleep → Attention grabs one frame and runs Vision detection for a face **or** a body.
+- Person detected → hold the screen awake a bit longer, then re-check.
+- Nobody there → let the system sleep on its normal timer.
 
 This collapses camera usage from "every N seconds" to "rarely, only when about to sleep" — which keeps CPU/energy low and makes the camera-indicator flashing nearly imperceptible.
 
 ## Privacy
 
 - A single video frame is grabbed, handed to the Vision framework, and **discarded immediately**. It is **never written to disk, never sent anywhere, never retained** beyond the ~hundreds-of-milliseconds detection window.
-- The app emits only a `Bool` (face / no-face) — no image data ever reaches the UI or logs.
+- The app emits only a `Bool` (person present / absent) — no image data ever reaches the UI or logs.
 - `PresenceChecker` (`Sources/PresenceChecker.swift`) is the sole camera touchpoint and is short enough to audit by reading it.
 - Camera access requires the standard macOS TCC prompt; you can revoke it any time in System Settings → Privacy & Security → Camera.
 
@@ -71,6 +71,7 @@ The menu-bar icon is a coffee cup (keeping awake) or a moon (may sleep) — mono
 - **Display asleep (no lid)** — checks pause: no polling, no camera. The camera is pointless in the dark. Resumes when the display wakes.
 - **Manual disable** — releases the assertion; the system sleeps on its normal timers.
 - **Camera unavailable** (denied / no hardware) — falls back to "input-only": holds the screen awake while you're actively inputting, releases on real idle.
+- **Reading a phone / book** — counts as present. Detection is face **or** body rectangle, so a side profile or looking-down posture (face not visible to the camera) still holds the screen awake via the body fallback.
 
 See [`docs/design-notes.md`](docs/design-notes.md) for the full design decisions, root-cause fixes, and verified runtime behavior.
 
