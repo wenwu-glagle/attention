@@ -100,7 +100,7 @@ final class PresenceChecker: PresenceDetecting {
         grabber.onFirstFrame = { [weak self] pixelBuffer in
             guard let self else { return }
             session.stopRunning()
-            self.detectFace(in: pixelBuffer, finish: finish)
+            self.detectPresence(in: pixelBuffer, finish: finish)
         }
 
         // Capture on a background queue; callback hops to completion handler.
@@ -123,17 +123,18 @@ final class PresenceChecker: PresenceDetecting {
         session.startRunning()
     }
 
-    private func detectFace(in pixelBuffer: CVPixelBuffer,
-                            finish: @escaping (Result<Bool, Swift.Error>) -> Void) {
-        let request = VNDetectFaceRectanglesRequest { request, _ in
-            let faces = (request.results as? [VNFaceObservation]) ?? []
-            // pixelBuffer drops out of scope here -> discarded.
-            finish(.success(!faces.isEmpty))
-        }
+    private func detectPresence(in pixelBuffer: CVPixelBuffer,
+                                finish: @escaping (Result<Bool, Swift.Error>) -> Void) {
+        let faceRequest = VNDetectFaceRectanglesRequest()
+        let bodyRequest = VNDetectHumanRectanglesRequest()
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try handler.perform([request])
+                try handler.perform([faceRequest, bodyRequest])
+                let hasFace = !(faceRequest.results?.isEmpty ?? true)
+                let hasBody = !(bodyRequest.results?.isEmpty ?? true)
+                // pixelBuffer drops out of scope here -> discarded.
+                finish(.success(hasFace || hasBody))
             } catch {
                 finish(.failure(PresenceChecker.Error.captureFailed))
             }
