@@ -15,9 +15,24 @@ final class AppCoordinatorTests: XCTestCase {
     final class MockPresence: PresenceDetecting {
         var nextResult: Result<Bool, Error> = .success(true)
         var checkCount = 0
+        var cancelCount = 0
+        /// When true, `check` records the completion instead of firing it, so a
+        /// test can simulate an in-flight (unclosed) camera check and then verify
+        /// that `cancel()` is invoked on .screenOff / .disabled.
+        var holdCompletions = false
+        private(set) var heldCompletions: [(Result<Bool, Error>) -> Void] = []
+
         func check(completion: @escaping (Result<Bool, Error>) -> Void) {
             checkCount += 1
-            completion(nextResult)
+            if holdCompletions {
+                heldCompletions.append(completion)
+            } else {
+                completion(nextResult)
+            }
+        }
+
+        func cancel() {
+            cancelCount += 1
         }
     }
 
@@ -305,5 +320,148 @@ final class AppCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(presence.checkCount, before)
         XCTAssertEqual(coordinator.state, .inputOnly)
+    }
+
+    // MARK: - Optimization 1: camera authorization self-heal
+
+    // The bug: once degraded to .inputOnly (camera denied), the app stayed stuck
+    // until relaunch even after the user granted camera access in System Settings,
+    // because nothing emitted .cameraBecameAvailable. The coordinator now re-checks
+    // the authorization status on app activation and self-heals.
+    func test_cameraAuthorizationGrant_selfHealsFromInputOnly() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        presence.nextResult = .failure(PresenceChecker.Error.authorizationDenied)
+        coordinator.process(idleSeconds: 0)
+        coordinator.process(idleSeconds: 300)      // -> checking -> denied -> inputOnly
+        XCTAssertEqual(coordinator.state, .inputOnly)
+
+        // User grants camera access in System Settings; app is reactivated.
+        coordinator.reevaluateCameraAuthorization(.authorized)
+
+        XCTAssertEqual(coordinator.state, .active) // self-healed, no relaunch
+    }
+
+    // Only the not-authorized -> authorized transition fires; repeated
+    // activations while already authorized must be cheap no-ops.
+    func test_cameraAuthorizationGrant_doesNotRefireOnRepeatedActivation() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        presence.nextResult = .failure(PresenceChecker.Error.authorizationDenied)
+        coordinator.process(idleSeconds: 0)
+        coordinator.process(idleSeconds: 300)      // -> inputOnly
+        coordinator.reevaluateCameraAuthorization(.authorized)   // -> active
+
+        // A second activation must not emit again.
+        coordinator.reevaluateCameraAuthorization(.authorized)
+
+        XCTAssertEqual(coordinator.state, .active)
+    }
+
+    // Still-denied status must not heal (no spurious .cameraBecameAvailable).
+    func test_cameraAuthorizationStillDenied_doesNotHeal() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        presence.nextResult = .failure(PresenceChecker.Error.authorizationDenied)
+        coordinator.process(idleSeconds: 0)
+        coordinator.process(idleSeconds: 300)      // -> inputOnly
+
+        coordinator.reevaluateCameraAuthorization(.denied)
+
+        XCTAssertEqual(coordinator.state, .inputOnly)
+    }
+
+    // And a grant while NOT in .inputOnly is a no-op (no spurious transition).
+    func test_cameraAuthorizationGrant_whenNotInputOnly_doesNothing() {
+        let (coordinator, _, _, _) = makeCoordinator()
+        // .active from the start (camera authorized): must not transition.
+        coordinator.reevaluateCameraAuthorization(.authorized)
+        XCTAssertEqual(coordinator.state, .active)
+    }
+
+    // MARK: - Optimization 2: cancel in-flight detection on .screenOff / .disabled
+
+    // The bug: entering .screenOff / .disabled only stopped polling; the
+    // in-flight capture kept the camera (indicator) open until its 6s timeout.
+    // Now the coordinator cancels the check so the camera closes at once.
+    func test_screenOff_cancelsInFlightCheck() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        presence.holdCompletions = true            // keep the check in flight
+        coordinator.process(idleSeconds: 0)        // active
+        coordinator.process(idleSeconds: 300)      // -> checking -> runCheck (held)
+        XCTAssertEqual(presence.checkCount, 1)
+        XCTAssertEqual(presence.cancelCount, 0)
+
+        coordinator.setScreenAwake(false)          // -> screenOff: must cancel
+
+        XCTAssertEqual(coordinator.state, .screenOff)
+        XCTAssertEqual(presence.cancelCount, 1)
+    }
+
+    func test_disabling_cancelsInFlightCheck() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        presence.holdCompletions = true
+        coordinator.process(idleSeconds: 0)
+        coordinator.process(idleSeconds: 300)      // -> checking (held)
+
+        coordinator.setCheckingEnabled(false)      // -> disabled: cancel camera
+
+        XCTAssertEqual(coordinator.state, .disabled)
+        XCTAssertEqual(presence.cancelCount, 1)
+    }
+
+    // cancel() is only called when a check is actually in flight.
+    func test_screenOff_withoutInFlightCheck_doesNotCancel() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        coordinator.process(idleSeconds: 0)        // active, no check ever ran
+
+        coordinator.setScreenAwake(false)
+
+        XCTAssertEqual(presence.cancelCount, 0)
+    }
+
+    // After cancelling, the in-flight guard is cleared, so re-enabling later can
+    // run a fresh check (the dropped completion doesn't leave it stuck).
+    func test_afterCancel_subsequentCheckRunsAfterReenable() {
+        let (coordinator, _, _, presence) = makeCoordinator()
+        presence.holdCompletions = true
+        coordinator.process(idleSeconds: 0)
+        coordinator.process(idleSeconds: 300)      // -> checking (held)
+        coordinator.setScreenAwake(false)          // -> screenOff, cancel
+        XCTAssertEqual(presence.cancelCount, 1)
+
+        // Re-enable and let the next check complete synchronously.
+        presence.holdCompletions = false
+        presence.nextResult = .success(true)
+        coordinator.setScreenAwake(true)           // -> active
+        coordinator.process(idleSeconds: 300)      // sleepReached -> checking -> runCheck
+
+        XCTAssertEqual(presence.checkCount, 2)     // a fresh check actually ran
+    }
+
+    // MARK: - Optimization 3: re-evaluate immediately after refreshDisplaySleep
+
+    // The bug: after pmset returned a new displaysleep, the coordinator only
+    // updated the cache and waited for the next poll (up to 30s) to react. Now it
+    // re-runs evaluation at once with the current idle time.
+    func test_applyUpdatedDisplaySleep_shorterTimeout_triggersCheckImmediately() {
+        let (coordinator, clock, _, presence) = makeCoordinator(displaySleep: 300)
+        clock.seconds = 120                        // idle 120s: below 300, no check
+        coordinator.process(idleSeconds: 0)        // active
+        XCTAssertEqual(presence.checkCount, 0)
+
+        // pmset now reports a 60s timeout; idle 120s already exceeds it.
+        coordinator.applyUpdatedDisplaySleep(60)
+
+        // Re-evaluated at once: sleepReached -> checking -> runCheck (no poll wait).
+        XCTAssertEqual(presence.checkCount, 1)
+    }
+
+    func test_applyUpdatedDisplaySleep_neverSleep_goesPausedImmediately() {
+        let (coordinator, clock, _, _) = makeCoordinator(displaySleep: 300)
+        clock.seconds = 999
+        coordinator.process(idleSeconds: 0)        // active
+
+        // displaysleep -> 0 (never sleep): must go .paused now, not on next poll.
+        coordinator.applyUpdatedDisplaySleep(0)
+
+        XCTAssertEqual(coordinator.state, .paused)
     }
 }

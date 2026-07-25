@@ -6,6 +6,10 @@ import os
 /// One-shot presence detection. Abstracted so the coordinator is testable.
 protocol PresenceDetecting {
     func check(completion: @escaping (Result<Bool, Error>) -> Void)
+    /// Cancel an in-flight `check`: stop the capture session at once and ensure
+    /// the pending completion never delivers a (stale) result. Safe to call when
+    /// no check is running.
+    func cancel()
 }
 
 /// Pulsed camera + Vision face detection. Opens a session, grabs ONE frame,
@@ -36,18 +40,44 @@ final class PresenceChecker: PresenceDetecting {
     /// take ~1s on first use.
     private let timeout: TimeInterval = 6
 
-    func check(completion: @escaping (Result<Bool, Swift.Error>) -> Void) {
-        // One-shot guard: the 4s timeout and an in-flight frame on the capture
-        // queue can both fire. Route every completion through `finish` so the
-        // coordinator's `apply()` only ever sees a single result.
+    /// Mutable state shared between one `check()` and `cancel()`. The
+    /// coordinator guarantees at most one in-flight check, so a single slot
+    /// suffices. `cancel()` flips `cancelled` so the pending completion is
+    /// dropped (its stale result never reaches the state machine) and tears down
+    /// the capture session so the camera indicator turns off immediately.
+    private final class CheckHandle {
         let lock = NSLock()
-        var hasCompleted = false
+        var completed = false
+        var cancelled = false
+        var session: AVCaptureSession?
+        var captureQueue: DispatchQueue?
+        var grabber: FrameGrabber?
+    }
+    private let slot = NSLock()
+    private var current: CheckHandle?
+
+    func check(completion: @escaping (Result<Bool, Swift.Error>) -> Void) {
+        let handle = CheckHandle()
+        slot.lock(); current = handle; slot.unlock()
+
+        // One-shot guard: the capture timeout and an in-flight frame on the
+        // capture queue can both fire. Route every completion through `finish`
+        // so the coordinator's `apply()` only ever sees a single result — and
+        // drop it entirely if this check was cancelled (its result is stale by
+        // definition once the coordinator has moved to .screenOff/.disabled).
         let finish: (Result<Bool, Swift.Error>) -> Void = { result in
-            lock.lock()
-            let already = hasCompleted
-            if !already { hasCompleted = true }
-            lock.unlock()
-            guard !already else { return }
+            handle.lock.lock()
+            let already = handle.completed
+            handle.completed = true
+            let cancelled = handle.cancelled
+            // Release capture resources on the normal completion path (cancel()
+            // does its own teardown); the timeout/frame paths have already
+            // stopped the session and nil'd the grabber closure.
+            handle.session = nil
+            handle.captureQueue = nil
+            handle.grabber = nil
+            handle.lock.unlock()
+            guard !already, !cancelled else { return }
             completion(result)
         }
 
@@ -58,7 +88,7 @@ final class PresenceChecker: PresenceDetecting {
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { granted in
                 if granted {
-                    self.runCapture(finish: finish)
+                    self.runCapture(handle: handle, finish: finish)
                 } else {
                     finish(.failure(PresenceChecker.Error.authorizationDenied))
                 }
@@ -68,10 +98,35 @@ final class PresenceChecker: PresenceDetecting {
             finish(.failure(PresenceChecker.Error.authorizationDenied))
             return
         }
-        runCapture(finish: finish)
+        runCapture(handle: handle, finish: finish)
     }
 
-    private func runCapture(finish: @escaping (Result<Bool, Swift.Error>) -> Void) {
+    func cancel() {
+        slot.lock()
+        let handle = current
+        current = nil
+        slot.unlock()
+        guard let handle else { return }
+        handle.lock.lock()
+        handle.cancelled = true
+        let session = handle.session
+        let captureQueue = handle.captureQueue
+        let grabber = handle.grabber
+        // Drop our refs; the timeout/frame paths and `finish` already clear them
+        // on the normal path, but cancel wins the race for whichever fires first.
+        handle.session = nil
+        handle.captureQueue = nil
+        handle.grabber = nil
+        handle.lock.unlock()
+        // Match the timeout/frame cleanup: nil the grabber closure on the capture
+        // queue that owns it (breaks the session->output->grabber->closure->session
+        // cycle), then stop the session so the camera indicator turns off now.
+        captureQueue?.async { grabber?.onFirstFrame = nil }
+        session?.stopRunning()
+    }
+
+    private func runCapture(handle: CheckHandle,
+                            finish: @escaping (Result<Bool, Swift.Error>) -> Void) {
         let session = AVCaptureSession()
         session.sessionPreset = .low
 
@@ -109,6 +164,13 @@ final class PresenceChecker: PresenceDetecting {
         // on the same serial queue that owns it (avoids a cross-queue data race).
         let captureQueue = DispatchQueue(label: "com.attention.capture")
         output.setSampleBufferDelegate(grabber, queue: captureQueue)
+
+        // Expose the live session/grabber/queue so cancel() can tear them down.
+        handle.lock.lock()
+        handle.session = session
+        handle.captureQueue = captureQueue
+        handle.grabber = grabber
+        handle.lock.unlock()
 
         // Timeout: never hold the camera open indefinitely.
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {

@@ -157,7 +157,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private func displaySleepTitle() -> String {
         let seconds = coordinator.currentDisplaySleepSeconds
         if seconds <= 0 { return NSLocalizedString("displaySleep.never", comment: "") }
-        let minutes = Int((seconds / 60).rounded())
+        let minutes = Int(seconds / 60)
         if minutes >= 1 {
             return String(format: NSLocalizedString("displaySleep.minutes", comment: ""), minutes)
         }

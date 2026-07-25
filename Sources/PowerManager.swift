@@ -8,13 +8,14 @@ enum PowerManager {
     /// Parses the `displaysleep <minutes>` line from `pmset -g` output.
     /// Returns seconds, or nil if not found / unparseable. 0 means "never sleep".
     static func parseDisplaysleep(from output: String) -> TimeInterval? {
+        // pmset indents each key with leading whitespace; anchor the match at the
+        // start of the line so a stray `displaysleep` elsewhere (or a key like
+        // `displaysleepmode`) can't false-match.
+        let pattern = /^\s*displaysleep\s+(\d+)/
         for line in output.split(whereSeparator: \.isNewline) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.lowercased().hasPrefix("displaysleep") else { continue }
-            let parts = trimmed.split(whereSeparator: \.isWhitespace)
-            // ["displaysleep", "5"]
-            guard parts.count >= 2, let minutes = Double(parts[1]) else { return nil }
-            return minutes * 60
+            if let match = line.firstMatch(of: pattern), let minutes = Double(match.1) {
+                return minutes * 60
+            }
         }
         return nil
     }
@@ -23,7 +24,7 @@ enum PowerManager {
     /// 5-minute default on failure (per spec: pmset read failure -> default 300s).
     static func displaySleepSeconds(completion: @escaping (TimeInterval) -> Void) {
         let task = Process()
-        task.launchPath = "/usr/bin/pmset"
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
         task.arguments = ["-g"]
         let pipe = Pipe()
         task.standardOutput = pipe

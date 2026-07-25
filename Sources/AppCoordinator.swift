@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import os
 
@@ -41,6 +42,11 @@ final class AppCoordinator {
     private var reassessTimer: DispatchSourceTimer?
     private var graceTimer: DispatchSourceTimer?
     private var checkInFlight = false
+
+    /// Last observed camera authorization status, so we emit
+    /// `.cameraBecameAvailable` only on an actual not-authorized → authorized
+    /// transition — not on every app activation.
+    private var lastCameraAuthorization: AVAuthorizationStatus = .notDetermined
 
     private let lock = NSRecursiveLock()
 
@@ -174,10 +180,12 @@ final class AppCoordinator {
             // Manual off: stop polling so no idle edge / camera check runs,
             // and let the system sleep on its normal timer.
             stopPolling()
+            cancelInFlightCheck()
         case (.screenOff, _):
             // Display is off (lid close / display sleep): stop polling and
             // don't open the camera — it's covered/pointless in the dark.
             stopPolling()
+            cancelInFlightCheck()
         case (.active, .checkEnabled), (.active, .screenWoke):
             // Re-enabled, or display just woke: resume the idle poll.
             startPolling()
@@ -198,6 +206,21 @@ final class AppCoordinator {
     /// and release the assertion; when it wakes, resume from .active.
     func setScreenAwake(_ awake: Bool) {
         apply(awake ? .screenWoke : .screenSlept)
+    }
+
+    /// Re-evaluate camera authorization (called by the AppDelegate on
+    /// `applicationDidBecomeActive`). If the user granted camera access in System
+    /// Settings while the app was degraded to `.inputOnly`, emit
+    /// `.cameraBecameAvailable` to self-heal instead of staying stuck until
+    /// relaunch. Only fires on a real not-authorized → authorized transition, so
+    /// repeated activations while already authorized are cheap no-ops.
+    func reevaluateCameraAuthorization(_ status: AVAuthorizationStatus) {
+        withLock {
+            let wasAuthorized = (lastCameraAuthorization == .authorized)
+            lastCameraAuthorization = status
+            guard !wasAuthorized, status == .authorized, state == .inputOnly else { return }
+            apply(.cameraBecameAvailable)
+        }
     }
 
     // MARK: - Check
@@ -237,6 +260,18 @@ final class AppCoordinator {
                 }
             }
         }
+    }
+
+    /// Cancel an in-flight presence check so the camera closes at once instead of
+    /// waiting for the capture timeout (which would keep the indicator on for up
+    /// to `timeout` seconds after the screen is off / checking is disabled). The
+    /// checker drops the pending completion, so clear the in-flight guard here —
+    /// otherwise it would never reset (the completion that normally clears it no
+    /// longer fires) and block all later checks.
+    private func cancelInFlightCheck() {
+        guard checkInFlight else { return }
+        checkInFlight = false
+        presence.cancel()
     }
 
     // MARK: - Timers (test hooks: fireGraceTimer / fireReassessTimer)
@@ -286,12 +321,23 @@ final class AppCoordinator {
     func refreshDisplaySleep() {
         PowerManager.displaySleepSeconds { [weak self] seconds in
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.withLock { self.displaySleepSeconds = seconds }
-                Logger.attention.info("Display sleep updated to \(seconds, privacy: .public)s")
-                self.stateChanged?(self.withLock { self.state })
+                self?.applyUpdatedDisplaySleep(seconds)
             }
         }
+    }
+
+    /// Update the cached display-sleep timeout and re-run evaluation at once
+    /// with the current idle time, so a changed value (shorter timeout, or a
+    /// newly-enabled never-sleep) takes effect immediately instead of waiting up
+    /// to the next idle poll (up to `longPollInterval`). Extracted from
+    /// `refreshDisplaySleep` so the post-update re-evaluation is testable
+    /// without spawning `pmset`.
+    func applyUpdatedDisplaySleep(_ seconds: TimeInterval) {
+        withLock { displaySleepSeconds = seconds }
+        Logger.attention.info("Display sleep updated to \(seconds, privacy: .public)s")
+        // Notify even when state doesn't change: the menu may display the timeout.
+        stateChanged?(withLock { state })
+        process(idleSeconds: clock.secondsSinceLastInput())
     }
 
     /// Menu/test hook: "Run check now" (⌘R). Forces a presence check from any

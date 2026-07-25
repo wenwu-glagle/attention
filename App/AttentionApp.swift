@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import os
 
 @main
@@ -60,6 +61,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func screenDidWake() {
         Logger.attention.info("Display woke — resuming")
         coordinator.setScreenAwake(true)
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // Self-heal after a delayed camera grant: if the user authorized the
+        // camera in System Settings while the app was stuck in .inputOnly,
+        // re-entering the app emits .cameraBecameAvailable and resumes detection
+        // (no relaunch needed). The coordinator no-ops unless the status actually
+        // flipped to authorized while it's in .inputOnly.
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        coordinator.reevaluateCameraAuthorization(status)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

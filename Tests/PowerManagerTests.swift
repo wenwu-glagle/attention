@@ -30,4 +30,17 @@ final class PowerManagerTests: XCTestCase {
     func test_returnsNilForGarbage() {
         XCTAssertNil(PowerManager.parseDisplaysleep(from: "displaysleep abc"))
     }
+
+    func test_ignoresSimilarPrefixedKey() {
+        // `displaysleepmode` shares the prefix; the old hasPrefix() parse
+        // mis-read it, the anchored regex must not.
+        XCTAssertNil(PowerManager.parseDisplaysleep(from: "displaysleepmode 1\n"))
+    }
+
+    func test_parsesIndentedLine() {
+        // Real pmset output indents keys with leading whitespace; a stray,
+        // non-indented `displaysleep` mention must not be picked up instead.
+        let output = "note: displaysleep mentioned above\nCurrently in use:\n  displaysleep 10\n"
+        XCTAssertEqual(PowerManager.parseDisplaysleep(from: output), 600)
+    }
 }
