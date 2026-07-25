@@ -35,6 +35,7 @@ targets:
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Attention.entitlements
         DEVELOPMENT_LANGUAGE: en
   AttentionTests:
     type: bundle.unit-test
