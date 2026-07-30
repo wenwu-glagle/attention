@@ -4,6 +4,7 @@
 "menu.quit" = "Quit Attention";
 "menu.disableCheck" = "Disable check";
 "menu.enableCheck" = "Enable check";
+"menu.launchAtLogin" = "Launch at login";
 
 /* State titles */
 "state.active" = "Active — recent input (assumed present)";

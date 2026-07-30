@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 final class MenuBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
@@ -10,6 +11,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private var displaySleepItem: NSMenuItem!
     private var interceptionItem: NSMenuItem!
     private var toggleItem: NSMenuItem!
+    private var launchAtLoginItem: NSMenuItem!
+    private let loginItem = LoginItemManager()
 
     init(coordinator: AppCoordinator, counter: InterceptionCounter) {
         self.coordinator = coordinator
@@ -71,6 +74,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(toggle)
         self.toggleItem = toggle
 
+        // Launch-at-login toggle: a checkmark menu item reflecting SMAppService.
+        let launchAtLogin = NSMenuItem(title: NSLocalizedString("menu.launchAtLogin", comment: ""),
+                                       action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        launchAtLogin.target = self
+        menu.addItem(launchAtLogin)
+        self.launchAtLoginItem = launchAtLogin
+
         menu.addItem(.separator())
 
         let quit = NSMenuItem(title: NSLocalizedString("menu.quit", comment: ""),
@@ -90,6 +100,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         displaySleepItem.title = displaySleepTitle()
         interceptionItem.title = interceptionTitle()
         toggleItem.title = toggleCheckTitle()
+        launchAtLoginItem.state = loginItem.isEnabled ? .on : .off
         statusItem.button?.image = iconImage()
     }
 
@@ -209,6 +220,17 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func toggleChecking() {
         // Flip: if currently disabled, enable; otherwise disable.
         coordinator.setCheckingEnabled(status.state == .disabled)
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        // Flip the launch-at-login registration via SMAppService. On failure the
+        // checkmark is left reflecting the real status (re-rendered on next open).
+        do {
+            try loginItem.setEnabled(!loginItem.isEnabled)
+        } catch {
+            Logger.attention.error("Failed to toggle launch at login: \(error.localizedDescription, privacy: .public)")
+        }
+        launchAtLoginItem.state = loginItem.isEnabled ? .on : .off
     }
 
     @objc private func quit() {

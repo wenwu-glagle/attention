@@ -4,6 +4,7 @@
 "menu.quit" = "退出 Attention";
 "menu.disableCheck" = "关闭检测";
 "menu.enableCheck" = "开启检测";
+"menu.launchAtLogin" = "开机自动启动";
 
 /* State titles */
 "state.active" = "活跃 — 最近有输入（假定在场）";
