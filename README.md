@@ -2,6 +2,8 @@
 
 A macOS menu-bar app that keeps your screen awake **only when you're actually in front of it**.
 
+**Built for vibe coding.** When you pair with an AI coding agent, you spend long stretches reading diffs, watching it work, and thinking about your next prompt — hands off the keyboard. macOS reads that as "idle" and sleeps the display right in the middle of a generation. Attention sees your face and keeps the screen on; walk away and it lets the Mac sleep on schedule. It is the missing presence layer between you and your agent.
+
 Unlike Caffeine or Amphetamine (which hold the screen awake unconditionally), Attention detects your presence with the camera and lets the system sleep when nobody is there — saving energy without making you remember to toggle anything.
 
 ## How it works
@@ -61,6 +63,7 @@ xcodebuild test -scheme Attention -destination 'platform=macOS' -derivedDataPath
 - **Run check now** (`⌘R`) — force a single presence check (the dev/test harness)
 - **Re-read display sleep setting** — refresh the cached `displaysleep` value
 - **Disable check** / **Enable check** (`⌘C`) — temporarily turn presence checking off (the system then sleeps normally; the lid-close / display-sleep behavior is unaffected)
+- **Launch at login** — register/unregister the app as a macOS login item (SMAppService); when on, it appears in System Settings → General → Login Items
 - **Quit** (`⌘Q`)
 
 The menu-bar icon is a coffee cup (keeping awake) or a moon (may sleep) — monochrome SF Symbol template images.
