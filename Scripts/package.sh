@@ -31,11 +31,11 @@ echo "==> Version: $VERSION"
 echo "==> Repository root: $ROOT"
 
 # a. Regenerate the Xcode project from project.yml.
-echo "==> [1/5] Generating Xcode project (xcodegen)"
+echo "==> [1/6] Generating Xcode project (xcodegen)"
 xcodegen generate
 
 # b. Build without code signing so Xcode does not auto-inject get-task-allow.
-echo "==> [2/5] Building Attention (Release, no code signing)"
+echo "==> [2/6] Building Attention (Release, no code signing)"
 xcodebuild build \
   -scheme Attention \
   -configuration Release \
@@ -48,12 +48,26 @@ if [[ ! -d "$APP" ]]; then
   exit 1
 fi
 
-# c. Ad-hoc re-sign with Hardened Runtime + entitlements.
-echo "==> [3/5] Ad-hoc re-signing with Hardened Runtime"
+# c. Bake the release version into Info.plist. Must happen BEFORE signing (the
+#    plist is covered by the signature). Only clean semver tags override the
+#    repo defaults; ad-hoc "dev" / git-describe labels keep 1.0.
+echo "==> [3/6] Writing version into Info.plist"
+if [[ "$VERSION" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+  PLIST_VERSION="${VERSION#v}"
+  BUILD_NUMBER=$(git rev-list --count HEAD)
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $PLIST_VERSION" "$APP/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
+  echo "    CFBundleShortVersionString=$PLIST_VERSION CFBundleVersion=$BUILD_NUMBER"
+else
+  echo "    version '$VERSION' is not a clean semver tag — keeping Info.plist defaults"
+fi
+
+# d. Ad-hoc re-sign with Hardened Runtime + entitlements.
+echo "==> [4/6] Ad-hoc re-signing with Hardened Runtime"
 codesign --force --sign - --options runtime --entitlements "$ENTITLEMENTS" "$APP"
 
-# d. Verify signature and entitlements.
-echo "==> [4/5] Verifying signature and entitlements"
+# e. Verify signature and entitlements.
+echo "==> [5/6] Verifying signature and entitlements"
 codesign --verify --strict "$APP"
 echo "    codesign --verify --strict: OK"
 
@@ -73,8 +87,8 @@ fi
 
 echo "    entitlements: camera present, get-task-allow absent: OK"
 
-# e. Assemble the DMG with the app and an /Applications symlink.
-echo "==> [5/5] Creating DMG"
+# f. Assemble the DMG with the app and an /Applications symlink.
+echo "==> [6/6] Creating DMG"
 STAGING=$(mktemp -d -t attention-dmg)
 trap 'rm -rf "$STAGING"' EXIT
 

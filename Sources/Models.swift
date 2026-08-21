@@ -22,6 +22,23 @@ enum AppState: Equatable {
             return false
         }
     }
+
+    /// Localized human-readable title, shared by the right-click menu and the
+    /// panel header.
+    var localizedTitle: String {
+        switch self {
+        case .active: return NSLocalizedString("state.active", comment: "")
+        case .arming: return NSLocalizedString("state.arming", comment: "")
+        case .checking: return NSLocalizedString("state.checking", comment: "")
+        case .holding: return NSLocalizedString("state.holding", comment: "")
+        case .releasing: return NSLocalizedString("state.releasing", comment: "")
+        case .idle: return NSLocalizedString("state.idle", comment: "")
+        case .inputOnly: return NSLocalizedString("state.inputOnly", comment: "")
+        case .paused: return NSLocalizedString("state.paused", comment: "")
+        case .disabled: return NSLocalizedString("state.disabled", comment: "")
+        case .screenOff: return NSLocalizedString("state.screenOff", comment: "")
+        }
+    }
 }
 
 /// Events fed to the state machine by the coordinator (timers, idle poll, check results).

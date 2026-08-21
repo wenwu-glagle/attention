@@ -54,7 +54,16 @@ open build/DerivedData/Build/Products/Debug/Attention.app
 xcodebuild test -scheme Attention -destination 'platform=macOS' -derivedDataPath build/DerivedData
 ```
 
-## Menu
+## Panel & menu
+
+**Left-click** the menu-bar icon to open the panel (opening the app again — e.g. via Spotlight — shows it too, handy when the icon is crowded out of a full menu bar):
+
+- Current state with a plain-language description and a status dot
+- Live countdown — time until the system display-sleep timer fires (or, while a face is being held awake, time until the next re-check)
+- **Last check** (when + result), **display sleep** threshold, **sleeps intercepted today**
+- **Run check now**, presence-checking toggle, launch-at-login toggle
+
+**Right-click** for the classic menu:
 
 - **Status line** — current state (Active / Holding awake — face detected / Idle / …)
 - **Last check** — when the last presence check ran and its result (face / no-face / inconclusive)

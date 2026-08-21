@@ -36,3 +36,33 @@
 /* Accessibility */
 "accessibility.awake" = "Attention：保持唤醒";
 "accessibility.maySleep" = "Attention：可睡眠";
+
+/* 面板 — 状态描述 */
+"panel.desc.active" = "最近有输入 —— 屏幕保持点亮，摄像头未开启。";
+"panel.desc.arming" = "一段时间无输入 —— 将在熄屏前检测你是否还在。";
+"panel.desc.checking" = "正在抓取一帧画面寻找你，检测后立即丢弃。";
+"panel.desc.holding" = "检测到你在场 —— 保持亮屏中，稍后自动复检。";
+"panel.desc.releasing" = "未检测到人 —— 正在释放，让系统按计划熄屏。";
+"panel.desc.idle" = "未持有电源断言 —— 系统按自身计时器熄屏。";
+"panel.desc.inputOnly" = "摄像头不可用 —— 仅在有键鼠输入时保持亮屏。";
+"panel.desc.paused" = "系统设置为永不熄屏 —— 暂无事可做。";
+"panel.desc.disabled" = "在场检测已关闭 —— 系统正常睡眠。";
+"panel.desc.screenOff" = "屏幕已熄灭 —— 亮屏后自动恢复检测。";
+
+/* 面板 — 倒计时 */
+"panel.timeToSleep.format" = "距系统熄屏 %@";
+"panel.reassessIn.format" = "%@ 后复检";
+"panel.holdingNote" = "你在场 —— 已保持亮屏";
+
+/* 面板 — 数据行 */
+"panel.combined.format" = "%1$@ · %2$@";
+"panel.stat.lastCheck" = "上次检测";
+"panel.stat.displaySleep" = "熄屏阈值";
+"panel.stat.interceptions" = "今日拦截";
+"panel.value.none" = "尚未检测";
+"panel.value.never" = "从不";
+"panel.value.minutes" = "%d 分钟";
+"panel.value.seconds" = "%d 秒";
+
+/* 面板 — 控制 */
+"panel.checkingToggle" = "在场检测";

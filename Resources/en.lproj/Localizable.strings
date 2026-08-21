@@ -36,3 +36,33 @@
 /* Accessibility */
 "accessibility.awake" = "Attention: keeping awake";
 "accessibility.maySleep" = "Attention: may sleep";
+
+/* Panel — state descriptions */
+"panel.desc.active" = "Recent input — screen stays on, camera off.";
+"panel.desc.arming" = "No input for a while — Attention will check for you at the sleep edge.";
+"panel.desc.checking" = "Grabbing a single camera frame to look for you; it is discarded right after detection.";
+"panel.desc.holding" = "You were detected — the display is held awake and will be re-checked.";
+"panel.desc.releasing" = "Nobody detected — releasing so the system can sleep on schedule.";
+"panel.desc.idle" = "No assertion held — the system sleeps on its normal timer.";
+"panel.desc.inputOnly" = "Camera unavailable — the screen stays awake only while you are actively inputting.";
+"panel.desc.paused" = "macOS is set to never sleep the display — nothing to do.";
+"panel.desc.disabled" = "Presence checking is off — the system sleeps normally.";
+"panel.desc.screenOff" = "The display is asleep — checks resume when it wakes.";
+
+/* Panel — countdown */
+"panel.timeToSleep.format" = "System display sleep in %@";
+"panel.reassessIn.format" = "Re-check in %@";
+"panel.holdingNote" = "You're present — display held awake";
+
+/* Panel — stats */
+"panel.combined.format" = "%1$@ · %2$@";
+"panel.stat.lastCheck" = "Last check";
+"panel.stat.displaySleep" = "Display sleep";
+"panel.stat.interceptions" = "Intercepted today";
+"panel.value.none" = "Not yet";
+"panel.value.never" = "Never";
+"panel.value.minutes" = "%d min";
+"panel.value.seconds" = "%d s";
+
+/* Panel — controls */
+"panel.checkingToggle" = "Presence checking";

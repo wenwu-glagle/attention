@@ -1,18 +1,32 @@
 import AppKit
+import SwiftUI
 import os
 
-final class MenuBarController: NSObject, NSMenuDelegate {
+final class MenuBarController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private let statusItem: NSStatusItem
     private let coordinator: AppCoordinator
     private let counter: InterceptionCounter
     private let status = StatusPublisher()
+    /// The classic menu. Not attached to the status item permanently — it is
+    /// mounted only for the duration of a right-click so the left-click stays
+    /// free for the panel. Lazy because building it needs `self` (selectors).
+    private lazy var menu: NSMenu = buildMenu()
+    private let loginItem = LoginItemManager()
     private var stateItem: NSMenuItem!
     private var lastCheckItem: NSMenuItem!
     private var displaySleepItem: NSMenuItem!
     private var interceptionItem: NSMenuItem!
     private var toggleItem: NSMenuItem!
     private var launchAtLoginItem: NSMenuItem!
-    private let loginItem = LoginItemManager()
+    private lazy var popover = makePopover()
+    /// When the popover last closed, so the click that closed it (a transient
+    /// popover closes on outside mouse-down, then the button still fires on
+    /// mouse-up) doesn't immediately reopen it.
+    private var popoverClosedAt: Date?
+    /// Standalone panel window for the Spotlight/Finder "open" path. Kept so
+    /// the window isn't released on close; recreated on each reopen so the
+    /// countdown timer dies with it.
+    private var panelWindow: NSPanel?
 
     init(coordinator: AppCoordinator, counter: InterceptionCounter) {
         self.coordinator = coordinator
@@ -20,6 +34,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
         statusItem.button?.image = iconImage()
+        // Left-click toggles the panel; right-click opens the classic menu.
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(statusItemClicked)
+        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         coordinator.stateChanged = { [weak self] state in
             // Coordinator posts from various queues; hop to main before touching AppKit.
             DispatchQueue.main.async { self?.handleStateChange(state) }
@@ -29,13 +47,22 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
         // A sleep-edge face detection counts as one interception. The callback
         // arrives from the coordinator's lock queue; increment() is internally
-        // locked, so no main hop is needed. The menu title refreshes the next
-        // time the menu opens (menuNeedsChange) — no live push required.
-        coordinator.intercepted = { [weak self] in self?.counter.increment() }
-        buildMenu()
+        // locked, then hop to main to publish the new count to an open panel.
+        coordinator.intercepted = { [weak self] in
+            guard let self else { return }
+            self.counter.increment()
+            let count = self.counter.todayCount
+            DispatchQueue.main.async { self.status.interceptionCount = count }
+        }
+        // Seed the panel's published values before any state change arrives.
+        status.displaySleepSeconds = coordinator.currentDisplaySleepSeconds
+        status.interceptionCount = counter.todayCount
+        // Build the menu now too: handleStateChange touches its item outlets
+        // and can run before a first right-click would have forced `menu`.
+        _ = menu
     }
 
-    private func buildMenu() {
+    private func buildMenu() -> NSMenu {
         let menu = NSMenu()
         menu.delegate = self
 
@@ -88,27 +115,123 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         quit.target = self
         menu.addItem(quit)
 
-        statusItem.menu = menu
+        return menu
+    }
+
+    // MARK: - Click routing
+
+    @objc private func statusItemClicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            // Classic pattern: temporarily attach the menu, synthesize a click
+            // to open it, then detach so the left-click stays free for the panel.
+            statusItem.menu = menu
+            statusItem.button?.performClick(nil)
+            statusItem.menu = nil
+        } else {
+            togglePanel()
+        }
+    }
+
+    private func makePopover() -> NSPopover {
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
+        return popover
+    }
+
+    private func togglePanel() {
+        if popover.isShown {
+            popover.performClose(nil)
+            return
+        }
+        showPanel()
+    }
+
+    /// Open the panel without toggling (no-op if already shown). Entry point
+    /// for Spotlight/Finder "open Attention" while the app is running — the
+    /// user's way back in when the menu-bar icon is crowded out of sight.
+    func showPanel() {
+        guard !popover.isShown else { return }
+        // Skip the click that just closed the popover (transient close on
+        // mouse-down, action fires on mouse-up) so it doesn't bounce back open.
+        if let closed = popoverClosedAt, Date().timeIntervalSince(closed) < 0.25 { return }
+        // Fresh hosting controller per open: the panel (and its 1 s countdown
+        // timer) is released when the popover closes.
+        let host = NSHostingController(rootView: PanelView(
+            status: status,
+            coordinator: coordinator,
+            loginItem: loginItem
+        ))
+        popover.contentViewController = host
+        popover.contentSize = NSSize(width: 320, height: host.view.fittingSize.height)
+        if let button = statusItem.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        popoverClosedAt = Date()
+    }
+
+    /// True when some panel surface is already on screen (menu popover or the
+    /// reopen window) — used to decide whether an activation should show one.
+    var hasVisiblePanel: Bool {
+        popover.isShown || panelWindow?.isVisible == true
+    }
+
+    /// Present the panel as a standalone floating window at the top-right of
+    /// the main display. Used for the Spotlight/Finder "open" path: the
+    /// popover anchors to the status item, which may be crowded out of sight —
+    /// a window is always visible. Recreated per open (timer released on close).
+    func showPanelWindow() {
+        if popover.isShown { popover.performClose(nil) }
+        panelWindow?.close()
+        let host = NSHostingController(rootView: PanelView(
+            status: status,
+            coordinator: coordinator,
+            loginItem: loginItem
+        ))
+        let panel = NSPanel(contentViewController: host)
+        panel.title = "Attention"
+        panel.styleMask = [.titled, .closable]
+        panel.level = .floating
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.center()
+        panelWindow = panel
+        // Order front BEFORE activating: activating makes the app key, which
+        // fires applicationDidBecomeActive — by then the panel is already
+        // visible, so its "show a panel on activation" guard no-ops instead
+        // of creating a second window.
+        panel.makeKeyAndOrderFront(nil)
+        // The user explicitly opened the app — bring it forward and focus.
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     // MARK: - NSMenuDelegate
 
     /// Re-render when the menu opens so titles are always current.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        stateItem.title = stateTitle()
-        lastCheckItem.title = lastCheckTitle()
-        displaySleepItem.title = displaySleepTitle()
-        interceptionItem.title = interceptionTitle()
-        toggleItem.title = toggleCheckTitle()
+        refreshMenuTitles()
         launchAtLoginItem.state = loginItem.isEnabled ? .on : .off
-        statusItem.button?.image = iconImage()
     }
 
     // MARK: - State changes
 
     private func handleStateChange(_ state: AppState) {
         status.update(state: state)
+        status.displaySleepSeconds = coordinator.currentDisplaySleepSeconds
         // Update live (the menu may be open during a transition).
+        refreshMenuTitles()
+    }
+
+    /// Re-render every dynamic menu title (and the bar icon).
+    private func refreshMenuTitles() {
         stateItem.title = stateTitle()
         lastCheckItem.title = lastCheckTitle()
         displaySleepItem.title = displaySleepTitle()
@@ -125,18 +248,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     // MARK: - Titles
 
     private func stateTitle() -> String {
-        switch status.state {
-        case .active: return NSLocalizedString("state.active", comment: "")
-        case .arming: return NSLocalizedString("state.arming", comment: "")
-        case .checking: return NSLocalizedString("state.checking", comment: "")
-        case .holding: return NSLocalizedString("state.holding", comment: "")
-        case .releasing: return NSLocalizedString("state.releasing", comment: "")
-        case .idle: return NSLocalizedString("state.idle", comment: "")
-        case .inputOnly: return NSLocalizedString("state.inputOnly", comment: "")
-        case .paused: return NSLocalizedString("state.paused", comment: "")
-        case .disabled: return NSLocalizedString("state.disabled", comment: "")
-        case .screenOff: return NSLocalizedString("state.screenOff", comment: "")
-        }
+        status.state.localizedTitle
     }
 
     /// Toggle item label: shows the action available, not the current state.
@@ -158,8 +270,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         case .inconclusive: faceText = NSLocalizedString("lastCheck.inconclusive", comment: "")
         case .none: faceText = "—"
         }
-        let formatter = RelativeDateTimeFormatter()
-        let relative = formatter.localizedString(for: date, relativeTo: Date())
+        let relative = Self.relativeFormatter.localizedString(for: date, relativeTo: Date())
         return String(format: NSLocalizedString("lastCheck.format", comment: ""), relative, faceText)
     }
 
@@ -185,20 +296,24 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     /// the menu bar appearance — no emoji). Coffee cup = keeping the screen
     /// awake (assertion held), the same convention as Caffeine/Amphetamine;
     /// moon = not holding, system may sleep. Avoids the surveillance feel of
-    /// an eye icon.
+    /// an eye icon. Falls back to a plain circle if the named symbol is
+    /// missing on the running OS instead of trapping.
     private func iconImage() -> NSImage {
         let holding = status.state.holdsAssertion
         let symbolName = holding ? "cup.and.saucer" : "moon"
         let acc = holding
             ? NSLocalizedString("accessibility.awake", comment: "")
             : NSLocalizedString("accessibility.maySleep", comment: "")
-        let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: acc)!
+        let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: acc)
+            ?? NSImage(systemSymbolName: "circle", accessibilityDescription: acc)
+            ?? NSImage()
         let configured = base.withSymbolConfiguration(symbolConfig) ?? base
         configured.isTemplate = true
         return configured
     }
 
     private let symbolConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+    private static let relativeFormatter = RelativeDateTimeFormatter()
 
     // MARK: - Actions
 
