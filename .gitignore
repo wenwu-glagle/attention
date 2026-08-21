@@ -10,3 +10,6 @@ xcuserdata/
 
 # Local dev scratch (superpowers SDD working files)
 .superpowers/
+
+# ZCode agent session files
+.zcode/

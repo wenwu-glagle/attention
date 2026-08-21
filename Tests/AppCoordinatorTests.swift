@@ -464,4 +464,20 @@ final class AppCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(coordinator.state, .paused)
     }
+
+    func test_applyUpdatedDisplaySleep_reenabledFromPaused_resumesActive() {
+        let (coordinator, clock, _, _) = makeCoordinator(displaySleep: 300)
+        coordinator.process(idleSeconds: 0)        // active
+
+        // displaysleep -> 0 (never sleep): paused.
+        coordinator.applyUpdatedDisplaySleep(0)
+        XCTAssertEqual(coordinator.state, .paused)
+
+        // pmset reports a real timeout again (the user changed the setting in
+        // System Settings, delivered by the wake-time refresh): must leave
+        // .paused on its own — no manual toggle or screen sleep/wake cycle.
+        clock.seconds = 0
+        coordinator.applyUpdatedDisplaySleep(600)
+        XCTAssertEqual(coordinator.state, .active)
+    }
 }

@@ -131,11 +131,19 @@ final class AppCoordinator {
     /// Evaluate current idle time and feed resulting events to the state machine.
     func process(idleSeconds: TimeInterval) {
         withLock {
-            let events = IdleMonitor.evaluate(
+            var events = IdleMonitor.evaluate(
                 idleSeconds: idleSeconds,
                 displaySleepSeconds: displaySleepSeconds,
                 timing: timing
             )
+            // Self-heal the paused state: evaluate() only reports the disabled
+            // direction (displaysleep=0). Once a refreshed read shows a
+            // positive timeout again, emit .displaySleepEnabled first so the
+            // state machine can leave .paused; evaluate's own events are
+            // no-ops from there otherwise.
+            if state == .paused && displaySleepSeconds > 0 {
+                events.insert(.displaySleepEnabled, at: 0)
+            }
             for event in events {
                 apply(event)
             }
